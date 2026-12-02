@@ -41,7 +41,7 @@ struct ContentView: View {
                                 }.frame(width: 140)
                             }
                             if sealConfig.scope == .custom {
-                                TextField("页码，逗号分隔，如 1,3,5", text: $customPagesText)
+                                TextField("页码，逗号分隔，如 1,3,5", text: customPagesText)
                                     .textFieldStyle(.roundedBorder)
                             }
                             if sealConfig.scope == .seam {

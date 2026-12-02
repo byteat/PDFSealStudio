@@ -58,7 +58,7 @@ xcodebuild -project PDFSealStudio.xcodeproj -scheme PDFSealStudio \
 ## 已知约束
 
 - **无 Apple Developer 账号**：CI 不签名、不公证。如需分发给他人，需补 Developer ID 证书 + 应用专用密码，把 workflow 改成签名+公证流程。
-- **Xcode 27.2**：本地构建需 macOS Tahoe 26.6+。CI 的 `xcode-27` runner 当前预装 **Xcode 27.1**（build 27A9275 / macOS 27.0 SDK）；workflow 会优先选用 27.2（若镜像提供），否则退回 27.1。本项目只用到 SwiftUI / PDFKit / CoreImage 的稳定 API，27.1 与 27.2 构建结果无差异。27.2 有个已知问题：macOS SDK 会误报 27.1 为有效 deployment target，本工程显式写 `MACOSX_DEPLOYMENT_TARGET = 13.0` 规避。
+- **Xcode 27.2**：本地构建需 macOS Tahoe 26.6+。CI 的 `xcode-27` runner 预装 Xcode 27 系列，但实际小版本会随镜像浮动（已观察到 27.0 / 27.1，目录名形如 `Xcode_27.0.0.app`）。workflow 会自动选取已安装的最高 27.x 版本并在日志打印实际版本。本项目只用到 SwiftUI / PDFKit / CoreImage 的稳定 API，27.x 各小版本构建结果无差异；已在 runner 上实测 **BUILD SUCCEEDED** 并产出未签名 DMG。27.2 有个已知问题：macOS SDK 会误报 27.1 为有效 deployment target，本工程显式写 `MACOSX_DEPLOYMENT_TARGET = 13.0` 规避。
 - **骑缝章**：规范依据是行业惯例（跨页连续、首尾有章迹、距边 0.5–1cm、超长文档分多组），不是强制国标；`每组页数` 可调，默认 10。
 
 ## 参考

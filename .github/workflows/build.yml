@@ -17,16 +17,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 27.2 if available, else 27.1
+      - name: Select highest installed Xcode 27.x
         run: |
-          echo "=== installed Xcode ==="
-          ls -d /Applications/Xcode_27*.app 2>/dev/null || true
-          if [ -d /Applications/Xcode_27.2.app ]; then
-            sudo xcode-select -s /Applications/Xcode_27.2.app
-            echo "SELECTED=Xcode_27.2"
-          elif [ -d /Applications/Xcode_27.1.app ]; then
-            sudo xcode-select -s /Applications/Xcode_27.1.app
-            echo "SELECTED=Xcode_27.1 (27.2 not present on this runner image)"
+          echo "=== installed Xcode 27.x ==="
+          # 镜像里的目录名可能是 Xcode_27.2.app / Xcode_27.2.0.app / Xcode_27.1.app 等，
+          # 用序号排序后取最高的一个，避免写死路径名匹配不到。
+          CANDIDATES=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V)
+          echo "$CANDIDATES"
+          BEST=$(echo "$CANDIDATES" | tail -1)
+          if [ -n "$BEST" ]; then
+            sudo xcode-select -s "$BEST"
+            echo "SELECTED=$BEST"
+          else
+            echo "SELECTED=default (no Xcode_27*.app found; using xcode-27 image default)"
           fi
           echo "=== active toolchain ==="
           xcode-select -p

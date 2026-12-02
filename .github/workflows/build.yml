@@ -1,0 +1,52 @@
+name: Build PDFSealStudio
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Xcode 27 runner：仅 arm64（Apple 芯片），macOS 27，预装 Xcode 27 工具链。
+# 用户要求 27.2；runner 镜像自带 Xcode 27 系列，构建前先打印实际版本。
+# 参考：https://blog.github.com/changelog/2026-09-10-xcode-27-runner-image-now-runs-on-macos-27/
+jobs:
+  build:
+    runs-on: xcode-27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          swift --version
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild \
+            -project PDFSealStudio.xcodeproj \
+            -scheme PDFSealStudio \
+            -configuration Release \
+            -derivedDataPath build \
+            -arch arm64 \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build
+
+      - name: Package .app
+        run: |
+          mkdir -p artifact
+          cp -R build/Build/Products/Release/PDFSealStudio.app artifact/
+
+      - name: Create unsigned DMG
+        run: |
+          hdiutil create -volname PDFSealStudio \
+            -srcfolder artifact/PDFSealStudio.app \
+            -ov -format UDZO PDFSealStudio.dmg
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDFSealStudio-unsigned
+          path: PDFSealStudio.dmg

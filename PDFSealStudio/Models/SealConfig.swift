@@ -1,0 +1,79 @@
+import Foundation
+import AppKit
+
+// MARK: - 枚举
+
+enum PageScope: String, CaseIterable, Identifiable {
+    case all, first, custom, seam
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: return "所有页面"
+        case .first: return "首页"
+        case .custom: return "自选页"
+        case .seam: return "骑缝章"
+        }
+    }
+}
+
+enum BindingEdge: String, CaseIterable, Identifiable {
+    case left, right
+    var id: String { rawValue }
+    var label: String { self == .left ? "左侧" : "右侧" }
+}
+
+enum PageSizePreset: String, CaseIterable, Identifiable {
+    case a4, a3, letter, matchSource
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .a4: return "A4"
+        case .a3: return "A3"
+        case .letter: return "Letter"
+        case .matchSource: return "保持原尺寸"
+        }
+    }
+    /// 目标页面尺寸（pt）；nil 表示逐页保持源尺寸
+    var points: (CGFloat, CGFloat)? {
+        switch self {
+        case .a4: return (595.28, 841.89)
+        case .a3: return (841.89, 1190.55)
+        case .letter: return (612, 792)
+        case .matchSource: return nil
+        }
+    }
+}
+
+// MARK: - 配置
+
+/// 盖章配置。全部参数都不写死，UI 可实时调整。
+struct SealConfig {
+    init(scope: PageScope = .all) { self.scope = scope }
+    var scope: PageScope = .all
+    var basePosition = CGPoint(x: 0.5, y: 0.5)   // 归一化，PDF 坐标（左下原点）
+    var widthRatio: CGFloat = 0.18               // 章宽 / 页宽
+    var customPages: [Int] = []                  // 1-based
+    var bindingEdge: BindingEdge = .right
+    var seamPagesPerStamp: Int = 10              // 骑缝章每组装订页数
+    var seamRowCount: Int = 1                    // 多组骑缝章的纵向排数
+
+    // 轻微随机变化幅度
+    var jitterPosition: CGFloat = 4              // pt
+    var jitterAngle: CGFloat = 6                 // 度
+    var jitterAlpha: CGFloat = 0.08
+    var jitterColor: CGFloat = 0.12
+    var textureStrength: CGFloat = 0.25          // 章纹路磨损 0...1
+    var seed: UInt64 = 0                         // 0 表示每次随机
+}
+
+/// 做旧配置
+struct AgingConfig {
+    var enabled = false
+    var sepia: CGFloat = 0.35          // 泛黄 0...1
+    var noise: CGFloat = 0.12          // 扫描噪点 0...1
+    var blur: CGFloat = 0.6            // 失焦（pt）
+    var vignette: CGFloat = 0.25       // 边缘暗角 0...1
+    var desaturate: CGFloat = 0.15     // 去饱和 0...1
+    var scale: CGFloat = 2.0           // 栅格化倍率，越高越清晰
+    var jpegQuality: CGFloat = 0.82    // 模拟 JPEG 压缩损失
+}

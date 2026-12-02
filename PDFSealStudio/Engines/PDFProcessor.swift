@@ -138,7 +138,7 @@ enum PDFProcessor {
             guard let cg = renderPage(page, source: srcBounds, target: target,
                                       seal: seal, strokes: strokes.filter { $0.pageIndex == i },
                                       aging: aging, scale: aging.scale) else { continue }
-            let newPage = PDFPage(image: NSBitmapImageRep(cgImage: cg).nsImage)
+            guard let newPage = PDFPage(image: NSBitmapImageRep(cgImage: cg).nsImage) else { continue }
             out.insert(newPage, at: i)
             progress?(i + 1, document.pageCount)
         }

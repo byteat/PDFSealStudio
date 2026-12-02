@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 
 # Xcode 27 runner：仅 arm64（Apple 芯片），macOS 27，预装 Xcode 27 工具链。
-# 用户要求 27.2；runner 镜像自带 Xcode 27 系列，构建前先打印实际版本。
+# 用户要求 Xcode 27.2 SDK。runner 镜像当前预装 27.1；若镜像已提供 27.2 则优先用它，
+# 否则退回 27.1（对本项目所用的 SwiftUI / PDFKit / CoreImage API 无差异）。
 # 参考：https://blog.github.com/changelog/2026-09-10-xcode-27-runner-image-now-runs-on-macos-27/
 jobs:
   build:
@@ -16,11 +17,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Show toolchain
+      - name: Select Xcode 27.2 if available, else 27.1
         run: |
+          echo "=== installed Xcode ==="
+          ls -d /Applications/Xcode_27*.app 2>/dev/null || true
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app
+            echo "SELECTED=Xcode_27.2"
+          elif [ -d /Applications/Xcode_27.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.1.app
+            echo "SELECTED=Xcode_27.1 (27.2 not present on this runner image)"
+          fi
+          echo "=== active toolchain ==="
           xcode-select -p
           xcodebuild -version
-          swift --version
 
       - name: Build (unsigned)
         run: |

@@ -33,7 +33,7 @@ EXISTING=$(curl -s -H "Authorization: Bearer $TOKEN" \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('id',''))")
 
 if [ -n "$EXISTING" ]; then
-  echo "已存在 release id=$EXISTING，先删除"
+  echo "已存在 release id=${EXISTING}，先删除"
   curl -s -X DELETE -H "Authorization: Bearer $TOKEN" \
     "https://api.github.com/repos/$REPO/releases/$EXISTING" > /dev/null
   curl -s -X DELETE -H "Authorization: Bearer $TOKEN" \

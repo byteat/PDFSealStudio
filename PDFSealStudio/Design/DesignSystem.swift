@@ -39,6 +39,15 @@ enum DS {
         static let standard = Animation.easeInOut(duration: 0.24)
         /// 范围较大的状态过渡，带轻微弹性
         static let gentle = Animation.spring(response: 0.34, dampingFraction: 0.86)
+
+        // AppKit 侧用的是时长（秒），与 SwiftUI 的 Animation 分开命名
+
+        /// 参数反馈时长
+        static let quickSeconds: TimeInterval = 0.16
+        /// 面板展开/收起时长
+        static let standardSeconds: TimeInterval = 0.24
+        /// 少量过渡时长
+        static let gentleSeconds: TimeInterval = 0.34
     }
 
     // MARK: - 排版
@@ -206,5 +215,22 @@ struct MotionCapabilityReader: ViewModifier {
 extension View {
     func readMotionCapability() -> some View {
         modifier(MotionCapabilityReader())
+    }
+}
+
+// MARK: - AppKit 动画入口
+
+extension DS {
+    /// 系统「减弱动态效果」开启时长取 0，效果等同瞬时完成。
+    static var reducedMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// AppKit 侧统一动画。禁止在别处直接写 NSAnimationContext。
+    static func animate(_ seconds: TimeInterval, _ changes: @escaping () -> Void) {
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = reducedMotion ? 0 : seconds
+            changes()
+        }
     }
 }

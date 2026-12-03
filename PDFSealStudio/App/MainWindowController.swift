@@ -1,0 +1,341 @@
+import AppKit
+import SwiftUI
+import Combine
+import PDFKit
+
+/// 主窗口：AppKit 外壳。
+/// 工具栏与分栏由 AppKit 负责，内容视图是 SwiftUI（通过 NSHostingView 嵌入）。
+@MainActor
+final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindowDelegate {
+
+    let model = StudioModel()
+
+    private var splitController: NSSplitViewController!
+    private var inspectorItem: NSSplitViewItem!
+    private var pageStepper: NSSegmentedControl?
+    private var exportToolbarItem: NSToolbarItem?
+    private var statusLabel: NSTextField?
+    private var cancellables = Set<AnyCancellable>()
+    private var toastHost: NSView?
+
+    // MARK: - 初始化
+
+    init() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1040, height: 700),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "PDF 盖章与做旧"
+        window.toolbarStyle = .unified
+        window.minSize = NSSize(width: 940, height: 600)
+        window.center()
+        window.setFrameAutosaveName("PDFSealStudioMainWindow")
+
+        super.init(window: window)
+
+        window.delegate = self
+        buildContent()
+        buildToolbar()
+        bindModel()
+        refresh()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    // MARK: - 内容
+
+    private func buildContent() {
+        guard let window else { return }
+
+        splitController = NSSplitViewController()
+        splitController.splitView.isVertical = true
+        splitController.splitView.dividerStyle = .thin
+
+        // 左：预览画布
+        let previewHost = NSHostingView(rootView: PreviewCanvas(model: model))
+        let previewVC = NSViewController()
+        previewVC.view = previewHost
+        let previewItem = NSSplitViewItem(viewController: previewVC)
+        previewItem.minimumThickness = 420
+        previewItem.canCollapse = false
+        previewItem.holdingPriority = NSLayoutConstraint.Priority(249)
+        splitController.addSplitViewItem(previewItem)
+
+        // 右：参数面板
+        let inspectorHost = NSHostingView(rootView: InspectorView(model: model))
+        let inspectorVC = NSViewController()
+        inspectorVC.view = inspectorHost
+        inspectorItem = NSSplitViewItem(sidebarWithViewController: inspectorVC)
+        inspectorItem!.minimumThickness = 288
+        inspectorItem!.maximumThickness = 420
+        inspectorItem!.canCollapse = true
+        inspectorItem!.holdingPriority = NSLayoutConstraint.Priority(260)
+        splitController.addSplitViewItem(inspectorItem!)
+
+        let statusBar = buildStatusBar()
+        let container = NSView()
+
+        addChild(splitController)
+        container.addSubview(splitController.view)
+        container.addSubview(statusBar)
+        splitController.view.translatesAutoresizingMaskIntoConstraints = false
+        statusBar.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            splitController.view.topAnchor.constraint(equalTo: container.topAnchor),
+            splitController.view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            splitController.view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            splitController.view.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
+
+            statusBar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            statusBar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            statusBar.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            statusBar.heightAnchor.constraint(equalToConstant: 26),
+        ])
+
+        window.contentView = container
+    }
+
+    private func buildStatusBar() -> NSView {
+        let bar = NSView()
+        bar.wantsLayer = true
+        bar.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+
+        let separator = NSBox()
+        separator.boxType = .separator
+
+        let label = NSTextField(labelWithString: "")
+        label.font = .systemFont(ofSize: DS.FontSize.caption)
+        label.textColor = .secondaryLabelColor
+        statusLabel = label
+
+        bar.addSubview(separator)
+        bar.addSubview(label)
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            separator.topAnchor.constraint(equalTo: bar.topAnchor),
+            separator.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            separator.heightAnchor.constraint(equalToConstant: 1),
+
+            label.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: DS.Space.l),
+            label.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+        ])
+        return bar
+    }
+
+    // MARK: - 工具栏
+
+    private enum Item {
+        static let open = NSToolbarItem.Identifier("open")
+        static let seal = NSToolbarItem.Identifier("seal")
+        static let export = NSToolbarItem.Identifier("export")
+        static let pages = NSToolbarItem.Identifier("pages")
+        static let inspector = NSToolbarItem.Identifier("inspector")
+    }
+
+    private func buildToolbar() {
+        let toolbar = NSToolbar(identifier: "PDFSealStudioToolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = true
+        toolbar.autosavesConfiguration = true
+        window?.toolbar = toolbar
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Item.open, Item.seal, .flexibleSpace, Item.pages, .flexibleSpace, Item.inspector, Item.export]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar) + [.space, .flexibleSpace]
+    }
+
+    func toolbar(_ toolbar: NSToolbar,
+                 itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        switch itemIdentifier {
+        case Item.open:
+            return button(Item.open, "打开 PDF", "folder", #selector(openPDFAction(_:)))
+        case Item.seal:
+            return button(Item.seal, "选择印章", "seal", #selector(openSealAction(_:)))
+        case Item.inspector:
+            return button(Item.inspector, "参数面板", "sidebar.trailing", #selector(toggleInspectorAction(_:)))
+        case Item.export:
+            let item = button(Item.export, "盖章并导出", "square.and.arrow.down", #selector(exportAction(_:)))
+            item.isBordered = true
+            exportToolbarItem = item
+            return item
+        case Item.pages:
+            let stepper = NSSegmentedControl()
+            stepper.segmentCount = 2
+            stepper.segmentStyle = .separated
+            stepper.trackingMode = .momentary
+            stepper.setImage(NSImage(systemSymbolName: "chevron.left",
+                                     accessibilityDescription: "上一页"), forSegment: 0)
+            stepper.setWidth(28, forSegment: 0)
+            stepper.setImage(NSImage(systemSymbolName: "chevron.right",
+                                     accessibilityDescription: "下一页"), forSegment: 1)
+            stepper.setWidth(28, forSegment: 1)
+            stepper.target = self
+            stepper.action = #selector(pageStepperChanged(_:))
+            stepper.isEnabled = false
+            pageStepper = stepper
+
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = "页码"
+            item.paletteLabel = "页码"
+            item.toolTip = "切换预览页"
+            item.view = stepper
+            return item
+        default:
+            return nil
+        }
+    }
+
+    private func button(_ id: NSToolbarItem.Identifier,
+                        _ label: String,
+                        _ symbol: String,
+                        _ action: Selector) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.label = label
+        item.paletteLabel = label
+        item.toolTip = label
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.target = self
+        item.action = action
+        return item
+    }
+
+    // MARK: - 状态绑定
+
+    private func bindModel() {
+        // 任意 @Published 变化都刷新外壳（标题、状态栏、按钮可用性）
+        model.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                // objectWillChange 先于赋值触发，延到下一轮刷新才能读到新值
+                DispatchQueue.main.async { self?.refresh() }
+            }
+            .store(in: &cancellables)
+
+        model.$toast
+            .compactMap { $0 }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] toast in
+                self?.showToast(toast)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func refresh() {
+        window?.title = model.hasDocument
+            ? "\(model.documentName) — PDF 盖章与做旧"
+            : "PDF 盖章与做旧"
+
+        pageStepper?.isEnabled = model.pageCount > 1
+        exportToolbarItem?.isEnabled = model.canProcess
+
+        if model.busy {
+            statusLabel?.stringValue = "正在导出 · \(model.progressText)"
+        } else if !model.hasDocument {
+            statusLabel?.stringValue = "先打开一个 PDF"
+        } else if !model.hasSeal {
+            statusLabel?.stringValue = "已载入 \(model.pageCount) 页 · 再选择一枚印章 PNG"
+        } else {
+            statusLabel?.stringValue = "已就绪 · \(model.pageCount) 页"
+        }
+    }
+
+    // MARK: - 动作（菜单与工具栏共用）
+
+    @objc func openPDFAction(_ sender: Any?) { model.openPDF() }
+    @objc func openSealAction(_ sender: Any?) { model.openSeal() }
+    @objc func exportAction(_ sender: Any?) { model.process() }
+    @objc func previousPageAction(_ sender: Any?) { model.selectedPageIndex = max(0, model.selectedPageIndex - 1) }
+    @objc func nextPageAction(_ sender: Any?) { model.selectedPageIndex = min(max(0, model.pageCount - 1), model.selectedPageIndex + 1) }
+
+    @objc func toggleInspectorAction(_ sender: Any?) {
+        guard let item = inspectorItem else { return }
+        DS.animate(DS.Motion.standardSeconds) {
+            item.animator().isCollapsed.toggle()
+        }
+    }
+
+    @objc private func pageStepperChanged(_ sender: NSSegmentedControl) {
+        if sender.selectedSegment == 0 {
+            previousPageAction(nil)
+        } else {
+            nextPageAction(nil)
+        }
+    }
+
+    // MARK: - 轻提示
+
+    private var toastView: NSView?
+
+    private func showToast(_ toast: StudioModel.Toast) {
+        guard let content = window?.contentView else { return }
+        toastView?.removeFromSuperview()
+
+        let symbol: String
+        let color: NSColor
+        switch toast.kind {
+        case .info: symbol = "info.circle.fill"; color = .secondaryLabelColor
+        case .success: symbol = "checkmark.circle.fill"; color = .systemGreen
+        case .failure: symbol = "exclamationmark.triangle.fill"; color = .systemRed
+        }
+
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        icon.contentTintColor = color
+
+        let label = NSTextField(labelWithString: toast.message)
+        label.font = .systemFont(ofSize: DS.FontSize.body)
+
+        let stack = NSStackView(views: [icon, label])
+        stack.orientation = .horizontal
+        stack.spacing = DS.Space.s
+        stack.edgeInsets = NSEdgeInsets(top: DS.Space.s, left: DS.Space.m,
+                                        bottom: DS.Space.s, right: DS.Space.m)
+        stack.wantsLayer = true
+        stack.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.96).cgColor
+        stack.layer?.cornerRadius = 16
+        stack.layer?.borderWidth = 0.5
+        stack.layer?.borderColor = NSColor.separatorColor.cgColor
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 44),
+            stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+        ])
+
+        stack.alphaValue = 0
+        toastView = stack
+        DS.animate(DS.Motion.gentleSeconds) { stack.animator().alphaValue = 1 }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self, weak stack] in
+            guard let self, let stack, self.toastView === stack else { return }
+            DS.animate(DS.Motion.standardSeconds) { stack.animator().alphaValue = 0 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + DS.Motion.standardSeconds) {
+                stack.removeFromSuperview()
+                if self.toastView === stack { self.toastView = nil }
+            }
+        }
+    }
+
+    // MARK: - NSWindowDelegate
+
+    func windowWillClose(_ notification: Notification) {
+        // 关闭窗口即退出；提示避免在退出过程中再弹
+        toastView?.removeFromSuperview()
+        toastView = nil
+    }
+}

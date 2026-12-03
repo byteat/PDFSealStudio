@@ -82,28 +82,41 @@ final class StudioModel: ObservableObject {
         loadPDF(url)
     }
 
+    /// 载入 PDF。
+    ///
+    /// 所有状态在一次 `objectWillChange` 里提交：
+    /// 逐个写 @Published 会让订阅方（窗口外壳、参数面板）连续收到多次变更，
+    /// 每次都可能触发一次分栏重新布局，表现为「导入时右侧栏抖一下」。
+    /// 这里先把值算好，最后用一个事务性写入。
     func loadPDF(_ url: URL) {
         guard let doc = PDFDocument(url: url) else {
             show(.failure, "无法读取该 PDF")
             return
         }
-        document = doc
-        documentURL = url
-        pageSizes = (0..<doc.pageCount).compactMap { i in
+
+        let sizes: [CGSize] = (0..<doc.pageCount).compactMap { i in
             guard let page = doc.page(at: i) else { return nil }
             let box = page.bounds(for: .mediaBox)
             return CGSize(width: box.width, height: box.height)
         }
+        let presets = Array(repeating: PageSizePreset.a4, count: doc.pageCount)
+        let hasPages = doc.pageCount > 0
+
+        // 事务性提交：先静默，再一次性发出
+        objectWillChange.send()
+
+        document = doc
+        documentURL = url
+        pageSizes = sizes
         selectedPageIndex = 0
-        // 新文档：逐页版面默认 A4，选择集默认只选当前页，清空撤销栈
-        pagePresets = Array(repeating: .a4, count: doc.pageCount)
-        selectedPages = doc.pageCount > 0 ? [0] : []
+        pagePresets = presets
+        selectedPages = hasPages ? [0] : []
         layoutHistory.removeAll()
         thumbnailCache.removeAll()
-        // 自定义页默认选中封面，避免用户还要手动输页码
-        if sealConfig.customPages.isEmpty, doc.pageCount > 0 {
+        if sealConfig.customPages.isEmpty, hasPages {
             sealConfig.customPages = [1]
         }
+
         show(.info, "已载入 \(doc.pageCount) 页")
     }
 

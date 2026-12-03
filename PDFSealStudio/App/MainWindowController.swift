@@ -68,10 +68,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         // 用普通 split item：不继承 sidebar 的半透明材质与全屏覆盖行为。
         let inspectorVC = HostingController(rootView: InspectorView(model: model))
         inspectorItem = NSSplitViewItem(viewController: inspectorVC)
-        inspectorItem!.minimumThickness = 288
-        inspectorItem!.maximumThickness = 420
+        // 宽度固定：上下限相同，避免内容变化时参数栏被重新分配宽度（表现为抖动）
+        inspectorItem!.minimumThickness = 308
+        inspectorItem!.maximumThickness = 308
         inspectorItem!.canCollapse = true
-        inspectorItem!.holdingPriority = NSLayoutConstraint.Priority(260)
+        // 比预览项更高的 holdingPriority，让窗口拉伸时由预览让位而不是挤压参数栏
+        inspectorItem!.holdingPriority = NSLayoutConstraint.Priority(261)
         splitController.addSplitViewItem(inspectorItem!)
 
         let statusBar = buildStatusBar()
@@ -239,7 +241,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
             model.$progressText.map { _ in () }.eraseToAnyPublisher(),
             model.$selectedPageIndex.map { _ in () }.eraseToAnyPublisher()
         )
+        // 合并同一轮 runloop 内的多次变更：
+        // 导入 PDF 会同时改变 document / documentURL / selectedPageIndex 等多个字段，
+        // 逐个刷新会让分栏布局反复计算，右侧栏出现一下抖动。
+        // 去抖到下一轮 runloop 只刷一次。
         .receive(on: RunLoop.main)
+        .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
         .sink { [weak self] _ in
             self?.refresh()
         }
@@ -255,21 +262,29 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     }
 
     private func refresh() {
-        window?.title = model.hasDocument
+        let title = model.hasDocument
             ? "\(model.documentName) — PDF 盖章与做旧"
             : "PDF 盖章与做旧"
+        // 标题只有真变了才写：反复赋同值也会触发窗口重新布局
+        if window?.title != title {
+            window?.title = title
+        }
 
         pageStepper?.isEnabled = model.pageCount > 1
         exportToolbarItem?.isEnabled = model.canProcess
 
+        let status: String
         if model.busy {
-            statusLabel?.stringValue = "正在导出 · \(model.progressText)"
+            status = "正在导出 · \(model.progressText)"
         } else if !model.hasDocument {
-            statusLabel?.stringValue = "先打开一个 PDF"
+            status = "先打开一个 PDF"
         } else if !model.hasSeal {
-            statusLabel?.stringValue = "已载入 \(model.pageCount) 页 · 再选择一枚印章 PNG"
+            status = "已载入 \(model.pageCount) 页 · 再选择一枚印章 PNG"
         } else {
-            statusLabel?.stringValue = "已就绪 · \(model.pageCount) 页"
+            status = "已就绪 · \(model.pageCount) 页"
+        }
+        if statusLabel?.stringValue != status {
+            statusLabel?.stringValue = status
         }
     }
 

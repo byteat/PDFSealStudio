@@ -132,10 +132,11 @@ final class StudioModel: ObservableObject {
     // MARK: - 导出
 
     func process() {
-        guard let doc = document,
-              let nsSeal = sealImage,
+        guard let nsSeal = sealImage,
               let seal = nsSeal.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else { return }
+        // 只取页数用于进度与命名；真正的绘制在后台用新打开的实例完成
+        guard let doc = document else { return }
 
         busy = true
         progress = 0
@@ -145,23 +146,38 @@ final class StudioModel: ObservableObject {
         let agingConfig = aging
         let size = pageSize
         let total = doc.pageCount
+        let sourceURL = documentURL
+        let sourceName = documentName
 
-        Task.detached(priority: .userInitiated) {
-            let data = PDFProcessor.process(
-                document: doc,
-                seal: seal,
-                sealConfig: config,
-                aging: agingConfig,
-                pageSize: size,
-                progress: { done, all in
-                    Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        self.progress = all > 0 ? Double(done) / Double(all) : 0
-                        self.progressText = "处理第 \(done) / \(all) 页"
+        Task.detached(priority: .userInitiated) { [weak self] in
+            // 后台单独打开一份 PDFDocument，不与主线程上的预览共用同一个实例：
+            // 预览画布在主线程读取 doc.page(at:) 生成缩略图，若后台同时绘制同一实例，
+            // 会形成跨线程访问。这里按 URL 重开一份，读完即释放。
+            let workDocument: PDFDocument?
+            if let sourceURL {
+                workDocument = PDFDocument(url: sourceURL)
+            } else {
+                workDocument = nil
+            }
+
+            let data = workDocument.map {
+                PDFProcessor.process(
+                    document: $0,
+                    seal: seal,
+                    sealConfig: config,
+                    aging: agingConfig,
+                    pageSize: size,
+                    progress: { done, all in
+                        Task { @MainActor in
+                            guard let self else { return }
+                            self.progress = all > 0 ? Double(done) / Double(all) : 0
+                            self.progressText = "处理第 \(done) / \(all) 页"
+                        }
                     }
-                }
-            )
-            await MainActor.run { [weak self] in
+                )
+            } ?? nil
+
+            await MainActor.run {
                 guard let self else { return }
                 self.busy = false
                 self.progress = 0
@@ -170,7 +186,7 @@ final class StudioModel: ObservableObject {
                     self.show(.failure, "处理失败")
                     return
                 }
-                self.save(data, sourceName: self.documentName, pageCount: total)
+                self.save(data, sourceName: sourceName, pageCount: total)
             }
         }
     }

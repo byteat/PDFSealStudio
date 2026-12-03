@@ -100,52 +100,108 @@ struct PreviewCanvas: View {
         .shadow(color: .black.opacity(0.16), radius: 14, x: 0, y: 6)
     }
 
-    /// 印章层：按当前参数实时呈现浓淡、角度、磨损
+    /// 印章层。
+    ///
+    /// 关键：位置与尺寸不再由预览自己算，而是直接调用引擎的 `PDFProcessor.planStrokes`。
+    /// 这样骑缝章、所有页、自选页、首页等任何一种范围，预览与导出必然一致，
+    /// 不会出现「选了骑缝章但预览没变化」。
+    @ViewBuilder
     private func sealOverlay(in pageRect: CGRect) -> some View {
-        let side = sealSide(in: pageRect)
-        let center = sealCenter(in: pageRect, side: side)
+        if let seal = model.sealImage {
+            let strokes = plannedStrokesOnCurrentPage()
 
-        return Group {
-            if let seal = model.sealImage {
-                Image(nsImage: seal)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: side, height: side)
-                    // 浓淡
-                    .opacity(previewAlpha)
-                    // 角度：按抖动上限的一半做静态预览，能看出设置的实际影响
-                    .rotationEffect(.degrees(-Double(model.sealConfig.jitterAngle) * 0.5))
-                    // 磨损：用 mask 擦出斑点，与导出的磨损遮罩观感一致
-                    .mask(wearMask(side: side))
-                    .shadow(color: .black.opacity(0.12), radius: 3, x: 0, y: 1)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DS.Radius.s)
-                            .strokeBorder(
-                                Color.accentColor.opacity(isDragging ? 0.9 : 0.0),
-                                style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
-                            )
-                    )
-                    .scaleEffect(isDragging ? 1.04 : 1.0)
-                    .position(center)
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                isDragging = true
-                                dragOffset = value.translation
-                            }
-                            .onEnded { _ in
-                                commitDrag(pageRect: pageRect, side: side)
-                                isDragging = false
-                                dragOffset = .zero
-                            }
-                    )
-                    .help("拖动调整印章位置")
-                    .accessibilityElement()
-                    .accessibilityLabel(Text("印章预览"))
-                    .accessibilityHint(Text("可拖动调整位置；也可以在右侧参数面板用水平 X、垂直 Y 滑杆或方位预设调整"))
-                    .accessibilityValue(Text("水平 \(Int(model.sealConfig.basePosition.x * 100)) %，垂直 \(Int(model.sealConfig.basePosition.y * 100)) %"))
+            // 骑缝章在单页上可能只是一条窄带；普通章是整枚。
+            ForEach(Array(strokes.enumerated()), id: \.offset) { _, stroke in
+                sealImage(seal, stroke: stroke, in: pageRect)
             }
         }
+    }
+
+    /// 当前页的盖章计划（画布坐标，左上原点）
+    private func plannedStrokesOnCurrentPage() -> [SealStrokeOnCanvas] {
+        let pagePt = model.currentOutputSize
+        guard pagePt.width > 0, pagePt.height > 0 else { return [] }
+
+        // 用与导出相同的页尺寸序列规划，保证随机序列一致
+        let sizes: [(CGFloat, CGFloat)] = (0..<max(model.pageCount, 1)).map { idx in
+            let preset = model.pagePresets.indices.contains(idx) ? model.pagePresets[idx] : .a4
+            if let pts = preset.points { return (pts.0, pts.1) }
+            if model.pageSizes.indices.contains(idx) {
+                return (model.pageSizes[idx].width, model.pageSizes[idx].height)
+            }
+            return (pagePt.width, pagePt.height)
+        }
+
+        var config = model.sealConfig
+        // 拖动过程中先不改配置，只做视觉偏移
+        let strokes = PDFProcessor.planStrokes(config: config, pageSizes: sizes)
+        return strokes
+            .filter { $0.pageIndex == model.selectedPageIndex }
+            .map { SealStrokeOnCanvas(rect: $0.rect, clip: $0.clip) }
+    }
+
+    private func sealImage(_ seal: NSImage,
+                           stroke: SealStrokeOnCanvas,
+                           in pageRect: CGRect) -> some View {
+        // pt → 画布像素
+        let pagePt = model.currentOutputSize
+        let k = pagePt.width > 0 ? pageRect.width / pagePt.width : 1
+
+        // 引擎坐标是左下原点，画布是左上原点
+        let full = CGRect(x: pageRect.minX + stroke.rect.minX * k,
+                          y: pageRect.minY + (pagePt.height - stroke.rect.maxY) * k,
+                          width: stroke.rect.width * k,
+                          height: stroke.rect.height * k)
+
+        // 拖拽只作用于「普通整章」，骑缝章不跟随拖动
+        let isSeam = stroke.clip != nil
+        let offseted = isSeam ? full : full.offsetBy(dx: dragOffset.width, dy: dragOffset.height)
+
+        let view = Image(nsImage: seal)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: offseted.width, height: offseted.height)
+            .opacity(previewAlpha)
+            .rotationEffect(.degrees(-Double(model.sealConfig.jitterAngle) * 0.5))
+            .mask(wearMask(side: offseted.width))
+            .shadow(color: .black.opacity(0.12), radius: isSeam ? 0 : 3, x: 0, y: isSeam ? 0 : 1)
+            .position(x: offseted.midX, y: offseted.midY)
+
+        if isSeam, let clip = stroke.clip {
+            // 骑缝章：只显示本页那一条
+            let clipCanvas = CGRect(x: pageRect.minX + clip.minX * k,
+                                    y: pageRect.minY + (pagePt.height - clip.maxY) * k,
+                                    width: clip.width * k,
+                                    height: clip.height * k)
+            return AnyView(
+                view
+                    .frame(width: pageRect.width, height: pageRect.height, alignment: .topLeading)
+                    .clipped()
+                    .mask(alignment: .topLeading) {
+                        Rectangle()
+                            .frame(width: clipCanvas.width, height: clipCanvas.height)
+                            .offset(x: clipCanvas.minX - pageRect.minX,
+                                    y: clipCanvas.minY - pageRect.minY)
+                    }
+            )
+        }
+
+        return AnyView(
+            view
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            isDragging = true
+                            dragOffset = value.translation
+                        }
+                        .onEnded { _ in
+                            commitDrag(pageRect: pageRect, side: offseted.width)
+                            isDragging = false
+                            dragOffset = .zero
+                        }
+                )
+                .help("拖动调整印章位置")
+        )
     }
 
     /// 预览用浓淡：以 0.92 为基准，叠加抖动幅度
@@ -330,4 +386,10 @@ struct EmptyStateView: View {
         }
         .padding(DS.Space.xxl)
     }
+}
+
+/// 预览用的单条盖章记录（引擎坐标，pt，左下原点）
+private struct SealStrokeOnCanvas {
+    let rect: CGRect
+    let clip: CGRect?
 }

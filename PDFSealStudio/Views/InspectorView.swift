@@ -10,11 +10,16 @@ struct InspectorView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DS.Space.m) {
+                // 导出进行中禁用整块参数，避免后台进度刷新与用户输入互相打断
+                Group {
                 sealRow
                 scopeCard
                 placementCard
                 variationCard
                 agingCard
+                }
+                .disabled(model.busy)
+                .opacity(model.busy ? 0.55 : 1)
             }
             .padding(DS.Space.m)
         }
@@ -135,16 +140,29 @@ struct InspectorView: View {
                         .frame(width: 116)
                         .controlSize(.small)
                     }
-                    Stepper(value: $model.sealConfig.seamPagesPerStamp, in: 2...50) {
+                    // 用受控写法 + 整数步进：
+                    // 直接绑定会因导出期间的刷新打断编辑态，出现「点一下跳两个数」。
+                    Stepper(
+                        onIncrement: {
+                            guard model.sealConfig.seamPagesPerStamp < 50 else { return }
+                            model.sealConfig.seamPagesPerStamp += 1
+                        },
+                        onDecrement: {
+                            guard model.sealConfig.seamPagesPerStamp > 2 else { return }
+                            model.sealConfig.seamPagesPerStamp -= 1
+                        }
+                    ) {
                         HStack(spacing: DS.Space.xs) {
                             Text("每组页数")
                                 .font(DS.Typography.caption)
                                 .foregroundStyle(.secondary)
                             Text("\(model.sealConfig.seamPagesPerStamp)")
                                 .font(DS.Typography.numeric)
+                                .frame(minWidth: 22, alignment: .trailing)
                         }
                     }
                     .controlSize(.small)
+                    .disabled(model.busy)
                     if model.pageCount > 0 {
                         Text(seamSummary)
                             .font(DS.Typography.caption)

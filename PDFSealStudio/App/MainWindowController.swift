@@ -225,14 +225,25 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     // MARK: - 状态绑定
 
     private func bindModel() {
-        // 任意 @Published 变化都刷新外壳（标题、状态栏、按钮可用性）
-        model.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                // objectWillChange 先于赋值触发，延到下一轮刷新才能读到新值
-                DispatchQueue.main.async { self?.refresh() }
-            }
-            .store(in: &cancellables)
+        // 只订阅真正影响「窗口外壳」的字段：标题、状态栏、按钮可用性。
+        //
+        // 不能订阅 objectWillChange：它会随任意 @Published 变化触发，
+        // 包括拖动章时逐帧写入的 basePosition、滑杆连续拖动的抖动幅度等。
+        // 那样每一帧都会 schedule 一次 refresh，窗口标题/状态栏反复重设，
+        // 表现为「拖动章时右侧参数栏抖动」。
+        Publishers.MergeMany(
+            model.$document.map { _ in () }.eraseToAnyPublisher(),
+            model.$documentURL.map { _ in () }.eraseToAnyPublisher(),
+            model.$sealImage.map { _ in () }.eraseToAnyPublisher(),
+            model.$busy.map { _ in () }.eraseToAnyPublisher(),
+            model.$progressText.map { _ in () }.eraseToAnyPublisher(),
+            model.$selectedPageIndex.map { _ in () }.eraseToAnyPublisher()
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in
+            self?.refresh()
+        }
+        .store(in: &cancellables)
 
         model.$toast
             .compactMap { $0 }

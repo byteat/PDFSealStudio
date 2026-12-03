@@ -278,6 +278,8 @@ struct SettingsView: View {
                             set: { model.aging.vignette = CGFloat($0) }), 0...1, 2),
             ("去饱和", Binding(get: { Double(model.aging.desaturate) },
                               set: { model.aging.desaturate = CGFloat($0) }), 0...1, 2),
+            ("纸张纹理", Binding(get: { Double(model.aging.texture) },
+                              set: { model.aging.texture = CGFloat($0) }), 0...1, 2),
         ]
     }
 }

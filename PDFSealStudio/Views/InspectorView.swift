@@ -18,7 +18,10 @@ struct InspectorView: View {
             }
             .padding(DS.Space.m)
         }
-        .frame(minWidth: 288, idealWidth: 308)
+        // 不设 idealWidth：输入框内容变长会抬高理想宽度，
+        // 触发分栏重新分配，表现为「填随机种子时窗口变动」。
+        // 宽度完全交给 NSSplitViewItem 决定。
+        .frame(minWidth: 280, maxWidth: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 

@@ -64,8 +64,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         splitController.addSplitViewItem(previewItem)
 
         // 右：参数面板
+        // 参数面板是 inspector，不是导航 sidebar。
+        // 用普通 split item：不继承 sidebar 的半透明材质与全屏覆盖行为。
         let inspectorVC = HostingController(rootView: InspectorView(model: model))
-        inspectorItem = NSSplitViewItem(sidebarWithViewController: inspectorVC)
+        inspectorItem = NSSplitViewItem(viewController: inspectorVC)
         inspectorItem!.minimumThickness = 288
         inspectorItem!.maximumThickness = 420
         inspectorItem!.canCollapse = true
@@ -113,6 +115,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         let label = NSTextField(labelWithString: "")
         label.font = .systemFont(ofSize: DS.FontSize.caption)
         label.textColor = .secondaryLabelColor
+        label.setAccessibilityLabel("状态")
+        label.setAccessibilityRole(.staticText)
         statusLabel = label
 
         bar.addSubview(separator)
@@ -188,6 +192,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
             stepper.target = self
             stepper.action = #selector(pageStepperChanged(_:))
             stepper.isEnabled = false
+            stepper.setAccessibilityLabel("页码切换")
+            stepper.setAccessibilityHelp("切换到上一页或下一页")
             pageStepper = stepper
 
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
@@ -313,11 +319,22 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         stack.layer?.borderColor = NSColor.separatorColor.cgColor
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        content.addSubview(stack)
+        // 置于内容区最上层，避免被分栏视图覆盖
+        content.addSubview(stack, positioned: .above, relativeTo: nil)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 44),
             stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
         ])
+
+        // 读屏：整条提示作为一个元素播报，图标不单独读
+        stack.setAccessibilityElement(true)
+        stack.setAccessibilityRole(.staticText)
+        stack.setAccessibilityLabel(toast.message)
+        icon.setAccessibilityElement(false)
+        label.setAccessibilityElement(false)
+        NSAccessibility.post(element: stack, notification: .announcementRequested,
+                             userInfo: [.announcement: toast.message,
+                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
 
         stack.alphaValue = 0
         toastView = stack

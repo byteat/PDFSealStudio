@@ -51,7 +51,9 @@ struct SealConfig {
     init(scope: PageScope = .all) { self.scope = scope }
     var scope: PageScope = .all
     var basePosition = CGPoint(x: 0.5, y: 0.5)   // 归一化，PDF 坐标（左下原点）
-    var widthRatio: CGFloat = 0.18               // 章宽 / 页宽
+    /// 章在纸上的实际直径（毫米）。与版面大小无关，换 A4/A3 都是同一个物理尺寸。
+    /// 真实公章直径常见 40 / 42 mm。
+    var sealDiameterMM: CGFloat = 40
     var customPages: [Int] = []                  // 1-based
     var bindingEdge: BindingEdge = .right
     var seamPagesPerStamp: Int = 10              // 骑缝章每组装订页数

@@ -163,16 +163,37 @@ struct InspectorView: View {
 
     private var placementCard: some View {
         PanelCard(title: "位置与尺寸", systemImage: "move.3d") {
+            // 章按绝对物理尺寸设定，换版面时纸上大小不变
             LabeledSlider(
-                title: "章宽",
+                title: "章直径",
                 value: Binding(
-                    get: { Double(model.sealConfig.widthRatio) * 100 },
-                    set: { model.sealConfig.widthRatio = CGFloat($0) / 100 }
+                    get: { Double(model.sealConfig.sealDiameterMM) },
+                    set: { model.sealConfig.sealDiameterMM = CGFloat($0) }
                 ),
-                range: 5...50,
+                range: 20...80,
                 decimals: 0,
-                unit: "%"
+                unit: " mm"
             )
+
+            HStack(spacing: DS.Space.xs) {
+                Text("常用")
+                    .font(DS.Typography.caption)
+                    .foregroundStyle(.tertiary)
+                ForEach([30, 40, 42, 50], id: \.self) { mm in
+                    Button("\(mm)") {
+                        withAnimation(model.animate(DS.Motion.quick)) {
+                            model.sealConfig.sealDiameterMM = CGFloat(mm)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+                Spacer(minLength: 0)
+            }
+            Text("章在纸上的实际大小固定，A4 与 A3 上量出来一样。")
+                .font(DS.Typography.caption)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 HStack {

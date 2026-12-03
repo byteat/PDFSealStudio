@@ -15,20 +15,27 @@ struct PreviewCanvas: View {
     private let canvasPadding: CGFloat = 28
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                background
-
-                if model.hasDocument {
-                    pageStack(in: geo)
-                } else {
-                    EmptyStateView(
-                        onOpenPDF: { model.openPDF() },
-                        onOpenSeal: { model.openSeal() }
-                    )
-                }
+        VStack(spacing: 0) {
+            // 导入后才有版面控制条
+            if model.hasDocument {
+                LayoutBar(model: model)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            GeometryReader { geo in
+                ZStack {
+                    background
+
+                    if model.hasDocument {
+                        pageStack(in: geo)
+                    } else {
+                        EmptyStateView(
+                            onOpenPDF: { model.openPDF() },
+                            onOpenSeal: { model.openSeal() }
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .onAppear { reloadThumbnail() }
         .onChange(of: model.selectedPageIndex) { _ in reloadThumbnail() }
@@ -50,21 +57,26 @@ struct PreviewCanvas: View {
             width: max(1, geo.size.width - canvasPadding * 2),
             height: max(1, geo.size.height - canvasPadding * 2)
         )
-        let pageRect = fittedRect(pageSize: model.currentPageSize, in: available)
+        // 按最终输出版面排版，改版面后画布立刻变成新比例
+        let pageRect = fittedRect(pageSize: model.currentOutputSize, in: available)
 
         ZStack(alignment: .topLeading) {
-            // 纸张
-            Group {
+            // 纸张：白底 + 源页内容按等比居中（与导出的 layout 一致）
+            ZStack(alignment: .center) {
+                Color.white
+
                 if let thumb = thumbnail {
+                    let content = contentRect(in: pageRect)
                     Image(nsImage: thumb)
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fill)
-                } else {
-                    Color.white
+                        .frame(width: content.width, height: content.height)
+                        .position(x: content.midX, y: content.midY)
                 }
             }
             .frame(width: pageRect.width, height: pageRect.height)
+            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
@@ -87,7 +99,11 @@ struct PreviewCanvas: View {
 
     /// 印章在画布上的显示层
     private func sealOverlay(in pageRect: CGRect) -> some View {
-        let side = pageRect.width * model.sealConfig.widthRatio
+        // 章在纸上的物理直径固定，换算到画布：mm → pt → 画布像素
+        let ptPerMM: CGFloat = 72.0 / 25.4
+        let pagePt = model.currentOutputSize
+        let canvasPerPt = pagePt.width > 0 ? pageRect.width / pagePt.width : 1
+        let side = model.sealConfig.sealDiameterMM * ptPerMM * canvasPerPt
         let center = sealCenter(in: pageRect, side: side)
 
         return Group {
@@ -175,6 +191,16 @@ struct PreviewCanvas: View {
         .padding(.vertical, DS.Space.xs)
         .background(.regularMaterial, in: Capsule())
         .accessibilityLabel(Text("当前预览第 \(model.selectedPageIndex + 1) 页，共 \(model.pageCount) 页"))
+    }
+
+    /// 源页内容在输出页里的显示矩形：等比缩放后居中，与引擎的 PageLayout 同算法。
+    private func contentRect(in pageRect: CGRect) -> CGRect {
+        let src = model.currentPageSize
+        guard src.width > 0, src.height > 0 else { return pageRect }
+        let scale = min(pageRect.width / src.width, pageRect.height / src.height)
+        let w = src.width * scale
+        let h = src.height * scale
+        return CGRect(x: pageRect.midX - w / 2, y: pageRect.midY - h / 2, width: w, height: h)
     }
 
     // MARK: - 尺寸换算

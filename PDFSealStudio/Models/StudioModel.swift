@@ -25,7 +25,16 @@ final class StudioModel: ObservableObject {
 
     @Published var sealConfig = SealConfig()
     @Published var aging = AgingConfig()
-    @Published var pageSize: PageSizePreset = .a4
+
+    /// 每页的输出版面，下标对应页序号。默认 A4。
+    @Published var pagePresets: [PageSizePreset] = []
+    /// 预览里多选中的页（用于批量改版面）
+    @Published var selectedPages: Set<Int> = []
+    /// 版面修改撤销栈，每条是一次快照
+    private var layoutHistory: [[PageSizePreset]] = []
+
+    /// 历史最多保留的步数
+    private let layoutHistoryLimit = 50
 
     // MARK: - 导出状态
 
@@ -86,6 +95,10 @@ final class StudioModel: ObservableObject {
             return CGSize(width: box.width, height: box.height)
         }
         selectedPageIndex = 0
+        // 新文档：逐页版面默认 A4，选择集默认只选当前页，清空撤销栈
+        pagePresets = Array(repeating: .a4, count: doc.pageCount)
+        selectedPages = doc.pageCount > 0 ? [0] : []
+        layoutHistory.removeAll()
         // 自定义页默认选中封面，避免用户还要手动输页码
         if sealConfig.customPages.isEmpty, doc.pageCount > 0 {
             sealConfig.customPages = [1]
@@ -112,6 +125,87 @@ final class StudioModel: ObservableObject {
         sealImage = image
         sealURL = url
         show(.info, "已选择印章")
+    }
+
+    // MARK: - 版面
+
+    /// 当前页的版面预设
+    var currentPagePreset: PageSizePreset {
+        guard pagePresets.indices.contains(selectedPageIndex) else { return .a4 }
+        return pagePresets[selectedPageIndex]
+    }
+
+    /// 当前页的最终输出尺寸（pt）。用于预览与说明文字。
+    var currentOutputSize: CGSize {
+        if let pts = currentPagePreset.points {
+            return CGSize(width: pts.0, height: pts.1)
+        }
+        return currentPageSize
+    }
+
+    /// 章的实际物理直径（毫米）
+    var sealDiameterMM: CGFloat { sealConfig.sealDiameterMM }
+
+    /// 修改指定页的版面。改动进撤销栈，预览立即生效。
+    func setPreset(_ preset: PageSizePreset, for pages: Set<Int>) {
+        guard !pages.isEmpty else { return }
+        var next = pagePresets
+        var changed = false
+        for idx in pages where next.indices.contains(idx) {
+            if next[idx] != preset {
+                next[idx] = preset
+                changed = true
+            }
+        }
+        guard changed else { return }
+        pushLayoutHistory(pagePresets)
+        pagePresets = next
+    }
+
+    /// 把选中页统一改成同一版面
+    func setPresetForSelection(_ preset: PageSizePreset) {
+        setPreset(preset, for: selectedPages)
+    }
+
+    /// 撤销上一次版面修改
+    func undoLayout() {
+        guard let last = layoutHistory.popLast() else { return }
+        pagePresets = last
+    }
+
+    var canUndoLayout: Bool { !layoutHistory.isEmpty }
+
+    private func pushLayoutHistory(_ snapshot: [PageSizePreset]) {
+        layoutHistory.append(snapshot)
+        if layoutHistory.count > layoutHistoryLimit {
+            layoutHistory.removeFirst(layoutHistory.count - layoutHistoryLimit)
+        }
+    }
+
+    // MARK: - 选择
+
+    func toggleSelection(of index: Int) {
+        guard pagePresets.indices.contains(index) else { return }
+        if selectedPages.contains(index) {
+            selectedPages.remove(index)
+        } else {
+            selectedPages.insert(index)
+        }
+    }
+
+    func selectAllPages() {
+        selectedPages = Set(0..<pageCount)
+    }
+
+    func clearSelection() {
+        selectedPages.removeAll()
+    }
+
+    /// 单选第 index 页并让它成为当前预览页
+    func selectOnly(_ index: Int) {
+        guard pagePresets.indices.contains(index) else { return }
+        selectedPages = [index]
+        selectedPageIndex = index
     }
 
     // MARK: - 参数复位
@@ -143,7 +237,7 @@ final class StudioModel: ObservableObject {
 
         let config = sealConfig
         let agingConfig = aging
-        let size = pageSize
+        let presets = pagePresets
         let sourceName = documentName
 
         // 显式持有弱引用，避免在并发闭包里重复捕获 self
@@ -173,7 +267,7 @@ final class StudioModel: ObservableObject {
                 seal: seal,
                 sealConfig: config,
                 aging: agingConfig,
-                pageSize: size,
+                pagePresets: presets,
                 progress: { done, all in
                     let ratio = all > 0 ? Double(done) / Double(all) : 0
                     let text = "处理第 \(done) / \(all) 页"

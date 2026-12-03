@@ -16,6 +16,9 @@ enum PDFProcessor {
         var pageIndex: Int
         var rect: CGRect          // 目标页坐标（左下原点，pt）
         var variation: SealRenderer.Variation
+        /// 只画出这块区域内的部分。骑缝章用它限定「本页实际能盖到的那一条」，
+        /// 为 nil 时按整页裁切（普通整章）。
+        var clip: CGRect?
     }
 
     /// 单页的输出版面与内容摆放。
@@ -80,12 +83,21 @@ enum PDFProcessor {
         let cy = h * config.basePosition.y + rng.next(-Double(config.jitterPosition)...Double(config.jitterPosition))
         let rect = CGRect(x: cx - stampW / 2, y: cy - stampW / 2, width: stampW, height: stampW)
         return Stroke(pageIndex: page, rect: rect,
-                      variation: SealRenderer.makeVariation(config: config, rng: &rng, targetSize: rect.size))
+                      variation: SealRenderer.makeVariation(config: config, rng: &rng, targetSize: rect.size),
+                      clip: nil)
     }
 
-    /// 骑缝章：一枚章按页数切成多条，沿装订边跨页分布。
-    /// 超过 seamPagesPerStamp（默认 10）页自动分多组，组间纵向错开。
-    /// 首尾页额外补一枚完整小章的痕迹，保证首尾都有章迹。
+    /// 骑缝章：一枚章按组内页数横向切成 N 条，沿装订边跨页分布。
+    ///
+    /// 每页的绘制方式：
+    /// - 章整体按「本页所属的那一条」水平平移到装订边上，让该条正好落在纸内；
+    /// - 同时用 `clip` 限定只画本页那一条的矩形，页外部分不绘制。
+    ///
+    /// 这样跨页拼接后，整枚章才是连续的；单看一页只露出自己那一条，
+    /// 不会被裁成越来越大的残片。
+    ///
+    /// 超过 `seamPagesPerStamp`（默认 10）页自动分多组，组间纵向错开。
+    /// 首尾页额外补一枚小章迹，保证装订边首尾都有章迹。
     private static func planSeam(_ config: SealConfig, _ pageSizes: [(CGFloat, CGFloat)],
                                  _ rng: inout SealRenderer.RNG) -> [Stroke] {
         let n = pageSizes.count
@@ -93,56 +105,69 @@ enum PDFProcessor {
         let groupSize = max(2, config.seamPagesPerStamp)
         let rows = max(1, config.seamRowCount)
         let groups = (n + groupSize - 1) / groupSize
+        let stampW = config.sealDiameterMM * pointsPerMillimeter
         var out: [Stroke] = []
 
         for g in 0..<groups {
             let start = g * groupSize
             let end = min(n - 1, start + groupSize - 1)
             let pages = end - start + 1
-            let rowOffset = CGFloat(g % rows) / CGFloat(rows)
+            // 组间纵向错开，避免多组骑缝章完全重叠
+            let rowOffset = rows > 1 ? CGFloat(g % rows) / CGFloat(rows) : 0
+            let sliceW = stampW / CGFloat(pages)
+
+            // 整组共享同一份抖动与变化参数：
+            // 骑缝章是「一枚章跨页切开」，每页各自随机会让跨页拼不回去。
+            let groupJitter = rng.next(-Double(config.jitterPosition)...Double(config.jitterPosition))
+            let groupVariation = SealRenderer.makeVariation(config: config, rng: &rng,
+                                                            targetSize: CGSize(width: stampW, height: stampW))
+
             for page in start...end {
                 let (w, h) = pageSizes[page]
-                let stampW = config.sealDiameterMM * pointsPerMillimeter
-                let sliceW = stampW / CGFloat(pages)   // 每页只显示一条
-                let inset = w * 0.01                   // 距页边 1%
-                let x = config.bindingEdge == .right ? w - inset - sliceW / 2 : inset + sliceW / 2
-                let y = h * (0.5 + 0.18 * rowOffset) - stampW / 2
-                      + rng.next(-Double(config.jitterPosition)...Double(config.jitterPosition))
-                let rect = CGRect(x: x, y: y, width: sliceW, height: stampW)
-                out.append(Stroke(pageIndex: page, rect: rect,
-                                  variation: SealRenderer.makeVariation(config: config, rng: &rng,
-                                                                        targetSize: rect.size)))
+                let local = page - start
+                let inset = w * 0.01
+                let jitter = groupJitter
+
+                // 装订边内侧的起点（纸内一侧）
+                let edgeX = config.bindingEdge == .right ? w - inset : inset
+                // 本页那一条在纸上的矩形：宽度就是 sliceW
+                let sliceLeft = config.bindingEdge == .right
+                    ? edgeX - sliceW
+                    : edgeX
+                let y = h * (0.5 + 0.18 * rowOffset) - stampW / 2 + jitter
+
+                // 章整体位置：让本页那一条落到 sliceLeft 上
+                // 右侧装订：第 local 条在整章内从右往左数
+                let fullLeft: CGFloat
+                if config.bindingEdge == .right {
+                    // 整章右边缘对齐装订边，向左平移 local 条
+                    fullLeft = sliceLeft - CGFloat(pages - 1 - local) * sliceW
+                } else {
+                    // 左侧装订：整章左边缘对齐装订边，向右平移
+                    fullLeft = sliceLeft - CGFloat(local) * sliceW
+                }
+
+                let strokeRect = CGRect(x: fullLeft, y: y, width: stampW, height: stampW)
+                let clipRect = CGRect(x: sliceLeft, y: y, width: sliceW, height: stampW)
+
+                out.append(Stroke(pageIndex: page,
+                                  rect: strokeRect,
+                                  variation: groupVariation,
+                                  clip: clipRect))
             }
         }
-        // 骑缝章的"切片"是把一整枚章横向切分：上面的 sliceW 是显示宽度，
-        // 但章图本身应整枚绘制并按页偏移裁切。这里用 offset 变体表达：
-        // 每条绘制整枚章，但把章移到装订边外侧，使本页正好露出对应竖条。
-        out = out.enumerated().map { idx, s in
-            var r = s
-            let groupStart = (s.pageIndex / groupSize) * groupSize
-            let pages = min(groupSize, n - groupStart)
-            let local = s.pageIndex - groupStart
-            let (w, _) = pageSizes[s.pageIndex]
-            let stampW = config.sealDiameterMM * pointsPerMillimeter
-            // 整枚章宽，横向平移使第 local/pages 条落在装订边
-            let fullW = stampW
-            let pageSlice = stampW / CGFloat(pages)
-            let left = config.bindingEdge == .right
-                ? w - w * 0.01 - pageSlice * CGFloat(local + 1)
-                : w * 0.01 - pageSlice * CGFloat(pages - local)
-            r.rect = CGRect(x: left, y: s.rect.minY, width: fullW, height: stampW)
-            return r
-        }
-        // 首尾页各补一枚小章迹
-        for idx in [0, n - 1] {
-            let (w, _) = pageSizes[idx]
+
+        // 首尾页各补一枚小章迹（完整小章，不需要切片裁切）
+        let smallW = stampW * 0.3
+        for idx in Set([0, n - 1]) {
+            let (w, h) = pageSizes[idx]
+            let rect = CGRect(x: w * 0.5 - smallW / 2, y: h * 0.12 - smallW / 2,
+                              width: smallW, height: smallW)
             out.append(Stroke(pageIndex: idx,
-                              rect: CGRect(x: w * 0.5, y: pageSizes[idx].1 * 0.12,
-                                           width: config.sealDiameterMM * pointsPerMillimeter * 0.3,
-                                           height: config.sealDiameterMM * pointsPerMillimeter * 0.3),
+                              rect: rect,
                               variation: SealRenderer.makeVariation(config: config, rng: &rng,
-                                                                    targetSize: CGSize(width: config.sealDiameterMM * pointsPerMillimeter * 0.3,
-                                                                                       height: config.sealDiameterMM * pointsPerMillimeter * 0.3))))
+                                                                    targetSize: rect.size),
+                              clip: nil))
         }
         return out
     }
@@ -236,9 +261,22 @@ enum PDFProcessor {
         ctx.restoreGState()
 
         // 2) 章
+        // 裁切到页面内：骑缝章的整枚章会跨页摆放，页外部分不应被画出来。
+        // 这决定了骑缝章在装订边上只露出「实际能盖到的那一条」。
+        ctx.saveGState()
+        ctx.clip(to: CGRect(origin: .zero, size: layout.pageSize))
         for s in strokes {
-            SealRenderer.draw(seal: seal, in: ctx, rect: s.rect, variation: s.variation)
+            if let clip = s.clip {
+                // 骑缝章：只画本页应盖到的那一条
+                ctx.saveGState()
+                ctx.clip(to: clip)
+                SealRenderer.draw(seal: seal, in: ctx, rect: s.rect, variation: s.variation)
+                ctx.restoreGState()
+            } else {
+                SealRenderer.draw(seal: seal, in: ctx, rect: s.rect, variation: s.variation)
+            }
         }
+        ctx.restoreGState()
         guard var image = ctx.makeImage() else { return nil }
 
         // 3) 做旧（作用在合成后的整页，章会一起被处理）

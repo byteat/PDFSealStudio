@@ -33,6 +33,16 @@ enum PageSizePreset: String, CaseIterable, Identifiable {
         case .matchSource: return "保持原尺寸"
         }
     }
+
+    /// 缩略图角标用的短标签
+    var shortLabel: String {
+        switch self {
+        case .a4: return "A4"
+        case .a3: return "A3"
+        case .letter: return "LTR"
+        case .matchSource: return "原"
+        }
+    }
     /// 目标页面尺寸（pt）；nil 表示逐页保持源尺寸
     var points: (CGFloat, CGFloat)? {
         switch self {

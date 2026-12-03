@@ -3,53 +3,57 @@ import PDFKit
 import AppKit
 import CoreGraphics
 
-/// 预览画布：显示当前页缩略图，并叠加可拖动的印章虚影。
-/// 拖动结束后把位置写回 `sealConfig.basePosition`（归一化，左下原点）。
+/// 预览区：左侧页面缩略图栏 + 右侧当前页画布。
+/// 参照系统「预览」App：缩略图竖向排列可滚动，点选切换当前页。
+///
+/// 画布上的章与做旧效果都来自同一套参数，改参数即时反映：
+/// - 章：位置、角度、浓淡、磨损按当前 `SealConfig` 实时重绘；
+/// - 做旧：整页套一遍与导出相同的滤镜链（见 `AgingPreview`）。
 struct PreviewCanvas: View {
     @ObservedObject var model: StudioModel
 
     @State private var dragOffset: CGSize = .zero
     @State private var isDragging = false
-    @State private var thumbnail: NSImage?
 
-    private let canvasPadding: CGFloat = 28
+    private let canvasPadding: CGFloat = 24
 
     var body: some View {
         VStack(spacing: 0) {
-            // 导入后才有版面控制条
             if model.hasDocument {
                 LayoutBar(model: model)
             }
 
-            GeometryReader { geo in
-                ZStack {
-                    background
-
-                    if model.hasDocument {
-                        pageStack(in: geo)
-                    } else {
-                        EmptyStateView(
-                            onOpenPDF: { model.openPDF() },
-                            onOpenSeal: { model.openSeal() }
-                        )
-                    }
+            HStack(spacing: 0) {
+                if model.hasDocument {
+                    ThumbnailStrip(model: model)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                GeometryReader { geo in
+                    ZStack {
+                        background
+
+                        if model.hasDocument {
+                            pageStack(in: geo)
+                        } else {
+                            EmptyStateView(
+                                onOpenPDF: { model.openPDF() },
+                                onOpenSeal: { model.openSeal() }
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
-        .onAppear { reloadThumbnail() }
-        .onChange(of: model.selectedPageIndex) { _ in reloadThumbnail() }
-        .onChange(of: model.documentURL) { _ in reloadThumbnail() }
     }
 
     // MARK: - 背景
 
     private var background: some View {
-        Color(nsColor: .underPageBackgroundColor)
-            .ignoresSafeArea()
+        Color(nsColor: .underPageBackgroundColor).ignoresSafeArea()
     }
 
-    // MARK: - 页面 + 印章
+    // MARK: - 页面 + 章
 
     @ViewBuilder
     private func pageStack(in geo: GeometryProxy) -> some View {
@@ -57,53 +61,48 @@ struct PreviewCanvas: View {
             width: max(1, geo.size.width - canvasPadding * 2),
             height: max(1, geo.size.height - canvasPadding * 2)
         )
-        // 按最终输出版面排版，改版面后画布立刻变成新比例
         let pageRect = fittedRect(pageSize: model.currentOutputSize, in: available)
 
         ZStack(alignment: .topLeading) {
-            // 纸张：白底 + 源页内容按等比居中（与导出的 layout 一致）
-            ZStack(alignment: .center) {
-                Color.white
-
-                if let thumb = thumbnail {
-                    let content = contentRect(in: pageRect)
-                    Image(nsImage: thumb)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: content.width, height: content.height)
-                        .position(x: content.midX, y: content.midY)
-                }
-            }
-            .frame(width: pageRect.width, height: pageRect.height)
-            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
-                    .strokeBorder(DS.hairline.opacity(0.7), lineWidth: 0.5)
-            )
-            .shadow(color: .black.opacity(0.16), radius: 14, x: 0, y: 6)
-
-            // 印章虚影 + 拖拽
+            paperView(pageRect: pageRect)
             if model.hasSeal {
                 sealOverlay(in: pageRect)
             }
-
-            // 顶部页码悬浮标签
-            pageBadge
-                .padding(DS.Space.s)
+            pageBadge.padding(DS.Space.s)
         }
         .frame(width: pageRect.width, height: pageRect.height)
         .position(x: geo.size.width / 2, y: geo.size.height / 2)
     }
 
-    /// 印章在画布上的显示层
+    /// 纸张：白底 + 源页内容居中 + 做旧滤镜
+    private func paperView(pageRect: CGRect) -> some View {
+        ZStack {
+            Color.white
+
+            if let thumb = model.thumbnail(for: model.selectedPageIndex, maxWidth: pageRect.width) {
+                let content = contentRect(in: pageRect)
+                Image(nsImage: thumb)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: content.width, height: content.height)
+                    .position(x: content.midX, y: content.midY)
+            }
+        }
+        .frame(width: pageRect.width, height: pageRect.height)
+        // 做旧效果套在整页上，与导出时的顺序一致（章先盖，再整体做旧）
+        .modifier(AgingPreview(aging: model.aging, canvasSize: pageRect.size))
+        .clipShape(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                .strokeBorder(DS.hairline.opacity(0.7), lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(0.16), radius: 14, x: 0, y: 6)
+    }
+
+    /// 印章层：按当前参数实时呈现浓淡、角度、磨损
     private func sealOverlay(in pageRect: CGRect) -> some View {
-        // 章在纸上的物理直径固定，换算到画布：mm → pt → 画布像素
-        let ptPerMM: CGFloat = 72.0 / 25.4
-        let pagePt = model.currentOutputSize
-        let canvasPerPt = pagePt.width > 0 ? pageRect.width / pagePt.width : 1
-        let side = model.sealConfig.sealDiameterMM * ptPerMM * canvasPerPt
+        let side = sealSide(in: pageRect)
         let center = sealCenter(in: pageRect, side: side)
 
         return Group {
@@ -112,8 +111,12 @@ struct PreviewCanvas: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: side, height: side)
-                    .opacity(0.92)
-                    .rotationEffect(.degrees(sealPreviewAngle))
+                    // 浓淡
+                    .opacity(previewAlpha)
+                    // 角度：按抖动上限的一半做静态预览，能看出设置的实际影响
+                    .rotationEffect(.degrees(-Double(model.sealConfig.jitterAngle) * 0.5))
+                    // 磨损：用 mask 擦出斑点，与导出的磨损遮罩观感一致
+                    .mask(wearMask(side: side))
                     .shadow(color: .black.opacity(0.12), radius: 3, x: 0, y: 1)
                     .overlay(
                         RoundedRectangle(cornerRadius: DS.Radius.s)
@@ -125,7 +128,6 @@ struct PreviewCanvas: View {
                     .scaleEffect(isDragging ? 1.04 : 1.0)
                     .position(center)
                     .gesture(
-                        // 拖拽是高频交互，不加动画（HIG：应用中通常不给高频交互加动效）
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
                                 isDragging = true
@@ -146,7 +148,54 @@ struct PreviewCanvas: View {
         }
     }
 
-    /// 印章中心点（画布坐标）
+    /// 预览用浓淡：以 0.92 为基准，叠加抖动幅度
+    private var previewAlpha: Double {
+        let base = 0.92
+        let jitter = Double(model.sealConfig.jitterAlpha)
+        return max(0.15, min(1.0, base - jitter * 0.5))
+    }
+
+    /// 预览用磨损遮罩：用固定种子的斑点近似导出效果
+    @ViewBuilder
+    private func wearMask(side: CGFloat) -> some View {
+        let strength = model.sealConfig.textureStrength
+        if strength <= 0.001 {
+            Rectangle().fill(.white)
+        } else {
+            Canvas { context, size in
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
+                // 固定伪随机，保证预览稳定不闪
+                var seed: UInt64 = 0x9E3779B97F4A7C15
+                func rnd() -> CGFloat {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat((seed >> 33) % 10000) / 10000
+                }
+                let coverage = min(0.35, 0.10 * strength)
+                let spotArea = CGFloat.pi * pow(CGFloat(1.6), 2)
+                let count = max(1, Int(size.width * size.height * coverage / spotArea))
+                var path = Path()
+                for _ in 0..<count {
+                    let x = rnd() * size.width
+                    let y = rnd() * size.height
+                    let r = 0.6 + rnd() * 1.8
+                    path.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+                }
+                context.blendMode = .destinationOut
+                context.fill(path, with: .color(.black))
+            }
+        }
+    }
+
+    // MARK: - 几何
+
+    /// 章在画布上的边长：物理毫米 → pt → 画布像素
+    private func sealSide(in pageRect: CGRect) -> CGFloat {
+        let ptPerMM: CGFloat = 72.0 / 25.4
+        let pagePt = model.currentOutputSize
+        let canvasPerPt = pagePt.width > 0 ? pageRect.width / pagePt.width : 1
+        return model.sealConfig.sealDiameterMM * ptPerMM * canvasPerPt
+    }
+
     private func sealCenter(in pageRect: CGRect, side: CGFloat) -> CGPoint {
         let x = pageRect.minX + pageRect.width * model.sealConfig.basePosition.x
         // 配置用左下原点；画布是左上原点，需翻转
@@ -154,30 +203,39 @@ struct PreviewCanvas: View {
         return CGPoint(x: x + dragOffset.width, y: y + dragOffset.height)
     }
 
-    /// 拖拽结束：把画布坐标换算回归一化坐标并夹紧，保证章不出页
     private func commitDrag(pageRect: CGRect, side: CGFloat) {
         guard pageRect.width > 0, pageRect.height > 0 else { return }
         let center = sealCenter(in: pageRect, side: side)
         let nx = (center.x - pageRect.minX) / pageRect.width
         let ny = 1 - (center.y - pageRect.minY) / pageRect.height
-
-        // 留出半个章的边距，避免章有一半跑到纸外
         let marginX = side / 2 / pageRect.width
         let marginY = side / 2 / pageRect.height
-
         model.sealConfig.basePosition = CGPoint(
             x: min(max(nx, marginX), 1 - marginX),
             y: min(max(ny, marginY), 1 - marginY)
         )
     }
 
-    /// 预览角度：只体现抖动上限，让人看到设置的实际影响
-    private var sealPreviewAngle: Double {
-        // 静态预览用抖动幅度的一半，避免看起来乱转
-        -Double(model.sealConfig.jitterAngle) * 0.5
+    private func contentRect(in pageRect: CGRect) -> CGRect {
+        let src = model.currentPageSize
+        guard src.width > 0, src.height > 0 else { return pageRect }
+        let scale = min(pageRect.width / src.width, pageRect.height / src.height)
+        let w = src.width * scale
+        let h = src.height * scale
+        return CGRect(x: pageRect.midX - w / 2, y: pageRect.midY - h / 2, width: w, height: h)
     }
 
-    // MARK: - 页码标签
+    private func fittedRect(pageSize: CGSize, in available: CGSize) -> CGRect {
+        guard pageSize.width > 0, pageSize.height > 0 else {
+            return CGRect(origin: .zero, size: available)
+        }
+        let scale = min(available.width / pageSize.width, available.height / pageSize.height)
+        let w = pageSize.width * scale
+        let h = pageSize.height * scale
+        return CGRect(x: 0, y: 0, width: w, height: h)
+    }
+
+    // MARK: - 页码角标
 
     private var pageBadge: some View {
         HStack(spacing: DS.Space.xs) {
@@ -192,48 +250,53 @@ struct PreviewCanvas: View {
         .background(.regularMaterial, in: Capsule())
         .accessibilityLabel(Text("当前预览第 \(model.selectedPageIndex + 1) 页，共 \(model.pageCount) 页"))
     }
+}
 
-    /// 源页内容在输出页里的显示矩形：等比缩放后居中，与引擎的 PageLayout 同算法。
-    private func contentRect(in pageRect: CGRect) -> CGRect {
-        let src = model.currentPageSize
-        guard src.width > 0, src.height > 0 else { return pageRect }
-        let scale = min(pageRect.width / src.width, pageRect.height / src.height)
-        let w = src.width * scale
-        let h = src.height * scale
-        return CGRect(x: pageRect.midX - w / 2, y: pageRect.midY - h / 2, width: w, height: h)
+// MARK: - 做旧预览
+
+/// 用 Core Image 的等效滤镜链把做旧效果套到预览上，参数与导出保持一致：
+/// 去饱和 → 泛黄 → 失焦 → 暗角。
+struct AgingPreview: ViewModifier {
+    let aging: AgingConfig
+    let canvasSize: CGSize
+
+    func body(content: Content) -> some View {
+        if aging.enabled {
+            content
+                .saturation(max(0, 1 - Double(aging.desaturate)))
+                .blur(radius: Double(aging.blur) * 1.2, opaque: false)
+                .overlay(sepiaOverlay)
+                .overlay(vignetteOverlay)
+        } else {
+            content
+        }
     }
 
-    // MARK: - 尺寸换算
-
-    private func fittedRect(pageSize: CGSize, in available: CGSize) -> CGRect {
-        guard pageSize.width > 0, pageSize.height > 0 else {
-            return CGRect(origin: .zero, size: available)
-        }
-        let scale = min(available.width / pageSize.width, available.height / pageSize.height)
-        let w = pageSize.width * scale
-        let h = pageSize.height * scale
-        return CGRect(x: 0, y: 0, width: w, height: h)
+    /// 泛黄：暖色叠加，强度按 sepia
+    private var sepiaOverlay: some View {
+        Color(red: 0.72, green: 0.53, blue: 0.24)
+            .opacity(Double(aging.sepia) * 0.42)
+            .blendMode(.multiply)
+            .allowsHitTesting(false)
     }
 
-    private func reloadThumbnail() {
-        guard let doc = model.document,
-              let page = doc.page(at: model.selectedPageIndex)
-        else {
-            thumbnail = nil
-            return
-        }
-        let box = page.bounds(for: .mediaBox)
-        // 2x 保证 Retina 下清晰；上限避免超大页面占内存
-        let maxPixel: CGFloat = 2200
-        let scale = min(2.0, maxPixel / max(box.width, box.height))
-        let target = CGSize(width: box.width * scale, height: box.height * scale)
-        thumbnail = page.thumbnail(of: target, for: .mediaBox)
+    /// 暗角：径向渐变，中心透明
+    private var vignetteOverlay: some View {
+        RadialGradient(
+            gradient: Gradient(colors: [
+                .clear,
+                .black.opacity(Double(aging.vignette) * 0.55),
+            ]),
+            center: .center,
+            startRadius: min(canvasSize.width, canvasSize.height) * 0.28,
+            endRadius: max(canvasSize.width, canvasSize.height) * 0.72
+        )
+        .allowsHitTesting(false)
     }
 }
 
 // MARK: - 空状态
 
-/// 空状态：说明这个应用做什么，并给出下一步动作。
 struct EmptyStateView: View {
     var onOpenPDF: (() -> Void)?
     var onOpenSeal: (() -> Void)?
@@ -258,12 +321,10 @@ struct EmptyStateView: View {
                 if let onOpenPDF {
                     Button("打开 PDF", action: onOpenPDF)
                         .buttonStyle(.borderedProminent)
-                        .controlSize(.regular)
                 }
                 if let onOpenSeal {
                     Button("选择印章", action: onOpenSeal)
                         .buttonStyle(.bordered)
-                        .controlSize(.regular)
                 }
             }
         }

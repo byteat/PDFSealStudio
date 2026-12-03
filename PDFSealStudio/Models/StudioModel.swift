@@ -99,6 +99,7 @@ final class StudioModel: ObservableObject {
         pagePresets = Array(repeating: .a4, count: doc.pageCount)
         selectedPages = doc.pageCount > 0 ? [0] : []
         layoutHistory.removeAll()
+        thumbnailCache.removeAll()
         // 自定义页默认选中封面，避免用户还要手动输页码
         if sealConfig.customPages.isEmpty, doc.pageCount > 0 {
             sealConfig.customPages = [1]
@@ -125,6 +126,27 @@ final class StudioModel: ObservableObject {
         sealImage = image
         sealURL = url
         show(.info, "已选择印章")
+    }
+
+    // MARK: - 缩略图缓存
+
+    private var thumbnailCache: [Int: NSImage] = [:]
+
+    /// 页面缩略图（带缓存）。侧边栏滚动时避免重复渲染。
+    func thumbnail(for index: Int, maxWidth: CGFloat) -> NSImage? {
+        if let cached = thumbnailCache[index] { return cached }
+        guard let doc = document, let page = doc.page(at: index) else { return nil }
+        let box = page.bounds(for: .mediaBox)
+        guard box.width > 0 else { return nil }
+        let scale = max(0.5, min(3.0, (maxWidth * 2) / box.width))
+        let image = page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale),
+                                   for: .mediaBox)
+        thumbnailCache[index] = image
+        return image
+    }
+
+    func clearThumbnailCache() {
+        thumbnailCache.removeAll()
     }
 
     // MARK: - 版面

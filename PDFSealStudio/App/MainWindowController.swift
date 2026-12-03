@@ -156,7 +156,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.open, Item.seal, .flexibleSpace, Item.pages, .flexibleSpace, Item.inspector, Item.export]
+        // 翻页控件放在最左，紧邻打开/印章，符合「先选页再操作」的顺序
+        [Item.pages, .flexibleSpace, Item.open, Item.seal, .flexibleSpace, Item.inspector, Item.export]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

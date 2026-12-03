@@ -56,12 +56,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         splitController.splitView.dividerStyle = .thin
 
         // 左：预览画布
-        let previewHost = NSHostingView(rootView: PreviewCanvas(model: model))
-        // NSHostingView 有自己的 intrinsicContentSize；交给分栏拉伸即可，
-        // 不要把 translatesAutoresizingMaskIntoConstraints 关掉后又不给约束，
-        // 否则分栏会按 0 尺寸排布。
-        let previewVC = NSViewController()
-        previewVC.view = previewHost
+        let previewVC = HostingController(rootView: PreviewCanvas(model: model))
         let previewItem = NSSplitViewItem(viewController: previewVC)
         previewItem.minimumThickness = 420
         previewItem.canCollapse = false
@@ -69,9 +64,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         splitController.addSplitViewItem(previewItem)
 
         // 右：参数面板
-        let inspectorHost = NSHostingView(rootView: InspectorView(model: model))
-        let inspectorVC = NSViewController()
-        inspectorVC.view = inspectorHost
+        let inspectorVC = HostingController(rootView: InspectorView(model: model))
         inspectorItem = NSSplitViewItem(sidebarWithViewController: inspectorVC)
         inspectorItem!.minimumThickness = 288
         inspectorItem!.maximumThickness = 420

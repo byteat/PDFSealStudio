@@ -103,18 +103,34 @@ enum PDFProcessor {
         let n = pageSizes.count
         guard n > 0 else { return [] }
         let groupSize = max(2, config.seamPagesPerStamp)
-        let rows = max(1, config.seamRowCount)
         let groups = (n + groupSize - 1) / groupSize
         let stampW = config.sealDiameterMM * pointsPerMillimeter
         var out: [Stroke] = []
+
+        // 多组骑缝章的排布：
+        // - 横向：各组都贴装订边，因此相邻两枚章在水平方向有重叠（真实骑缝章如此）；
+        // - 纵向：按章高依次往下排，保证相邻两组不纵向重叠。
+        // 组数超过一页纵向能容纳的数量时，从页顶重新起排并加大横向内缩，避免完全重合。
+        let firstH = pageSizes[0].1
+        let verticalPitch = stampW * 1.02          // 略大于章高，留一道缝
+        let usableH = max(stampW, firstH * 0.86)
+        let perColumn = max(1, Int(usableH / verticalPitch))
+        let topY = firstH * 0.5 + usableH / 2      // 第一列的章中心起点
+        let layerInset = stampW * 0.55             // 叠层时向内让开，露出下面那枚
 
         for g in 0..<groups {
             let start = g * groupSize
             let end = min(n - 1, start + groupSize - 1)
             let pages = end - start + 1
-            // 组间纵向错开，避免多组骑缝章完全重叠
-            let rowOffset = rows > 1 ? CGFloat(g % rows) / CGFloat(rows) : 0
             let sliceW = stampW / CGFloat(pages)
+
+            // 第几列、该列第几个
+            let column = g / perColumn
+            let row = g % perColumn
+            // 向下排：越靠后的组越靠下
+            let centerY = topY - CGFloat(row) * verticalPitch
+            // 换列时横向内缩，避免与前几列完全重叠
+            let inward = CGFloat(column) * layerInset
 
             // 整组共享同一份抖动与变化参数：
             // 骑缝章是「一枚章跨页切开」，每页各自随机会让跨页拼不回去。
@@ -128,13 +144,16 @@ enum PDFProcessor {
                 let inset = w * 0.01
                 let jitter = groupJitter
 
-                // 装订边内侧的起点（纸内一侧）
-                let edgeX = config.bindingEdge == .right ? w - inset : inset
+                // 装订边内侧的起点（纸内一侧），叠层时再往里让一点
+                let baseEdgeX = config.bindingEdge == .right ? w - inset : inset
+                let edgeX = config.bindingEdge == .right ? baseEdgeX - inward : baseEdgeX + inward
                 // 本页那一条在纸上的矩形：宽度就是 sliceW
                 let sliceLeft = config.bindingEdge == .right
                     ? edgeX - sliceW
                     : edgeX
-                let y = h * (0.5 + 0.18 * rowOffset) - stampW / 2 + jitter
+                // 纵向位置按组排布；不同页高不一致时以本页为准做夹紧
+                let rawY = centerY - stampW / 2 + jitter
+                let y = min(max(rawY, inset), max(inset, h - stampW - inset))
 
                 // 章整体位置：让本页那一条落到 sliceLeft 上
                 // 右侧装订：第 local 条在整章内从右往左数

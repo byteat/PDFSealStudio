@@ -58,12 +58,24 @@ xcodebuild -project PDFSealStudio.xcodeproj -scheme PDFSealStudio \
 
 ## 发布
 
+推送 `main` 后由 CI 自动发布，无需手工操作：
+
+| 环节 | 行为 |
+| --- | --- |
+| 构建 | `xcodebuild` 编译 arm64 未签名产物 |
+| 打包 | 动态查找 `.app`，`ditto` 拷贝，生成 `PDFSeal-<版本>.dmg` 并 `hdiutil verify` |
+| 上传 | 产物上传为 Actions Artifacts |
+| 发布 | 读取 `MARKETING_VERSION` 作为标签，以 `RELEASE_NOTES.md` 为正文，自动创建 release 并附 DMG |
+
+版本号每次 +0.1：改 `project.pbxproj` 中两处 `MARKETING_VERSION`，并递增两处 `CURRENT_PROJECT_VERSION`。
+
+需要手工发布时：
+
 ```bash
 ./scripts/release.sh <dmg路径> <release说明.md>
 ```
 
-脚本读取工程里的 `MARKETING_VERSION` 作为标签、以说明文件正文为 release 内容、上传 DMG 作为资产。
-版本号每次 +0.1：改 `project.pbxproj` 中两处 `MARKETING_VERSION`，并递增两处 `CURRENT_PROJECT_VERSION`。
+版本说明统一维护在 `RELEASE_NOTES.md`，按版本倒序，1.0 为功能总览，之后各版本记录新增与修复。
 
 ## 已知约束
 

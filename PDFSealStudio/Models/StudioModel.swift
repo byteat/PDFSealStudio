@@ -217,18 +217,35 @@ final class StudioModel: ObservableObject {
 
     // MARK: - 缩略图缓存
 
-    private var thumbnailCache: [Int: NSImage] = [:]
+    /// 缩略图缓存，键为「页码 + 尺寸档位」。
+    /// 只按页码缓存会导致：侧边栏先请求 84pt 小图，主画布再要 700pt 大图时
+    /// 拿到的是小图放大的结果，看起来糊。因此尺寸必须进键。
+    private var thumbnailCache: [ThumbnailKey: NSImage] = [:]
+
+    private struct ThumbnailKey: Hashable {
+        let page: Int
+        /// 目标像素宽，按 16px 取整分档，避免滑杆/缩放产生大量碎缓存
+        let bucket: Int
+    }
 
     /// 页面缩略图（带缓存）。侧边栏滚动时避免重复渲染。
+    /// 取页面缩略图。
+    /// - Parameter maxWidth: 期望显示宽度（pt）。内部按 2 倍图渲染，保证 Retina 清晰。
     func thumbnail(for index: Int, maxWidth: CGFloat) -> NSImage? {
-        if let cached = thumbnailCache[index] { return cached }
         guard let doc = document, let page = doc.page(at: index) else { return nil }
         let box = page.bounds(for: .mediaBox)
         guard box.width > 0 else { return nil }
-        let scale = max(0.5, min(3.0, (maxWidth * 2) / box.width))
+
+        // 按 16px 分档，最多 3 倍超采样
+        let targetPixel = max(64, Int((maxWidth * 2) / 16) * 16)
+        let bucket = min(4096, targetPixel)
+        let key = ThumbnailKey(page: index, bucket: bucket)
+        if let cached = thumbnailCache[key] { return cached }
+
+        let scale = min(3.0, CGFloat(bucket) / box.width)
         let image = page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale),
                                    for: .mediaBox)
-        thumbnailCache[index] = image
+        thumbnailCache[key] = image
         return image
     }
 

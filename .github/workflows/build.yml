@@ -122,7 +122,15 @@ jobs:
             git push --delete origin "$TAG" || true
           fi
 
-          if [ -f "$NOTES" ]; then
+          # 优先用合并后的总说明 RELEASE_NOTES.md；其次按版本名的单文件；最后自动生成
+          if [ -f "RELEASE_NOTES.md" ]; then
+            echo "使用合并说明 RELEASE_NOTES.md"
+            NOTES="RELEASE_NOTES.md"
+          elif [ ! -f "$NOTES" ]; then
+            NOTES=""
+          fi
+
+          if [ -n "$NOTES" ]; then
             gh release create "$TAG" "${{ env.DMG_NAME }}" \
               --title "$TAG" --notes-file "$NOTES"
           else

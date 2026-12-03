@@ -107,15 +107,17 @@ enum PDFProcessor {
         var out: [Stroke] = []
 
         // 多组骑缝章的排布：
-        // - 横向：各组都贴装订边，因此相邻两枚章在水平方向有重叠（真实骑缝章如此）；
-        // - 纵向：以 basePosition.y 为「第一组章的中心」，之后每组向下错开一个章高，
-        //   保证相邻两组不纵向重叠。这样参数面板里的「垂直 Y」对骑缝章同样有效。
+        // - 横向：所有组都贴装订边，因此相邻两枚章横向重叠（真实骑缝章如此）；
+        // - 纵向：以 basePosition.y 为第一组章的中心，之后每组向下错开一个章高。
+        //
+        // 页高容纳不下的组，以极小间距叠在装订边上（相对偏移 0.9 个章高位置），
+        // 而不是跳到页面中间——骑缝章必须始终在页边。
         let firstH = pageSizes[0].1
         let verticalPitch = stampW * 1.02          // 略大于章高，留一道缝
-        let perColumn = max(1, Int(max(stampW, firstH) / verticalPitch))
-        // 第一组章中心的 y（左下原点）：直接取参数面板的 Y
-        let baseCenterY = firstH * config.basePosition.y
-        let layerInset = stampW * 0.55             // 换列时向内让开，露出下面那枚
+        // 一页纵向能排下多少枚（向下从 baseY 起算）
+        let startY = firstH * config.basePosition.y
+        let roomBelow = max(0, startY - stampW / 2 - stampW * 0.01)
+        let capacity = 1 + Int(roomBelow / verticalPitch)
 
         for g in 0..<groups {
             let start = g * groupSize
@@ -135,13 +137,16 @@ enum PDFProcessor {
             }
             edges[edges.count - 1] = stampW
 
-            // 第几列、该列第几个
-            let column = g / perColumn
-            let row = g % perColumn
-            // 向下排：第一组对齐 basePosition.y，之后每组下移一个章高
-            let centerY = baseCenterY - CGFloat(row) * verticalPitch
-            // 换列时横向内缩，避免与前几列完全重叠
-            let inward = CGFloat(column) * layerInset
+            // 纵向位置：前 capacity 组按章高依次下排；超出的组叠回上方，
+            // 用 0.9 章高的小偏移错开，保证始终在页边附近且不完全重合。
+            let centerY: CGFloat
+            if g < capacity {
+                centerY = startY - CGFloat(g) * verticalPitch
+            } else {
+                let extra = g - capacity
+                centerY = startY - CGFloat(extra % max(1, capacity)) * verticalPitch
+                    + stampW * 0.9 * CGFloat(extra / max(1, capacity) + 1) * 0.15
+            }
 
             // 整组共享同一份抖动与变化参数：
             // 骑缝章是「一枚章跨页切开」，每页各自随机会让跨页拼不回去。
@@ -158,14 +163,9 @@ enum PDFProcessor {
                 // 本页那一条的宽度（不均匀）
                 let sliceW = edges[local + 1] - edges[local]
 
-                // 装订边内侧的起点（纸内一侧），叠层时再往里让一点。
-                // 再用 basePosition.x 做微调：0.5 为默认贴边，越大越靠中间。
-                let baseEdgeX = config.bindingEdge == .right ? w - inset : inset
-                let seamAdjust = (config.basePosition.x - 0.5) * stampW * 2
-                let shiftedEdge = config.bindingEdge == .right
-                    ? baseEdgeX - seamAdjust
-                    : baseEdgeX + seamAdjust
-                let edgeX = config.bindingEdge == .right ? shiftedEdge - inward : shiftedEdge + inward
+                // 骑缝章始终贴住装订边，不随 basePosition.x 移动：
+                // 骑缝章的定义就是「盖在装订边上跨页」，一旦离开边缘就不成立。
+                let edgeX = config.bindingEdge == .right ? w - inset : inset
                 // 本页那一条在纸上的矩形
                 let sliceLeft = config.bindingEdge == .right
                     ? edgeX - sliceW

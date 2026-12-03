@@ -91,19 +91,23 @@ struct LayoutBar: View {
 
             Spacer(minLength: 0)
 
-            // 当前页实际输出尺寸与章的实际大小
-            HStack(spacing: DS.Space.xs) {
-                Text(outputSummary)
-                    .font(DS.Typography.numeric)
-                    .foregroundStyle(.tertiary)
-            }
-            .help("章在纸上的实际直径固定为 \(Int(model.sealDiameterMM)) mm，不随版面改变")
+            // 输出尺寸与章尺寸：这些参数只在这里出现一次，
+            // 窗口标题已承担文档名，不再重复。
+            Text(outputSummary)
+                .font(DS.Typography.numeric)
+                .foregroundStyle(.tertiary)
+                .help("章在纸上的实际直径固定为 \(Int(model.sealDiameterMM)) mm，不随版面改变")
         }
-        .padding(.horizontal, DS.Space.l)
-        .padding(.vertical, DS.Space.s)
-        .background(.bar)
+        // 这是一条内容区内的控制条，不是第二条工具栏：
+        // HIG toolbars.md 要求动作集中在窗口工具栏，内容区不要再造一条平行工具栏。
+        // 因此不用 .bar 材质，只留一层极轻的底色与分隔线，层级明显低于工具栏。
+        .padding(.horizontal, DS.Space.m)
+        .padding(.vertical, DS.Space.xs)
+        .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .bottom) {
-            Divider()
+            Rectangle()
+                .fill(DS.hairline.opacity(0.45))
+                .frame(height: 0.5)
         }
     }
 

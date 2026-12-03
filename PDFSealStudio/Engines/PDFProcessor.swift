@@ -118,23 +118,25 @@ enum PDFProcessor {
             return result
         }
 
-        /// 第 index 枚章实际占用的页区间（含与下一枚章的重叠页）
+        /// 第 index 枚章实际占用的页区间。
+        ///
+        /// 与上一枚章的重叠：本枚章提前 `overlap[i-1]` 页开始出现；
+        /// 与下一枚章的重叠：本枚章结束时不会多占，因为下一枚章会提前开始。
+        /// 渲染与判定必须用同一套区间，否则会出现「判定说两章共存、实际只画了一条」。
         func pageRange(stamp index: Int) -> ClosedRange<Int>? {
             guard stampPageCounts.indices.contains(index) else { return nil }
-            let start = startPage(stamp: index)
             let own = max(1, pageCount(stamp: index))
-            // 与下一枚章的重叠页算在本章末尾之后
-            let extra = overlapPageCounts.indices.contains(index) ? overlapPageCounts[index] : 0
-            let end = start + own - 1 + extra
+            let overlapWithPrev = index > 0 && overlapPageCounts.indices.contains(index - 1)
+                ? overlapPageCounts[index - 1] : 0
+            let start = max(0, startPage(stamp: index) - overlapWithPrev)
+            let end = start + own - 1
             return start...end
         }
 
-        /// 第 index 枚章在重叠区里的起始页（即下一枚章开始前就出现的页）
+        /// 第 index 枚章因与下一枚章重叠而提前出现的起始页
         func overlapStartPage(stamp index: Int) -> Int? {
             guard overlapPageCounts.indices.contains(index), overlapPageCounts[index] > 0 else { return nil }
-            let start = startPage(stamp: index)
-            let own = max(1, pageCount(stamp: index))
-            return start + own - overlapPageCounts[index]
+            return pageRange(stamp: index + 1)?.lowerBound
         }
 
         /// 第 index 枚章各页的切片宽度（pt），由该章自己的 seed 推导，总和等于章宽。

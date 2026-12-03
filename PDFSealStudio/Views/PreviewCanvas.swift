@@ -83,12 +83,15 @@ struct PreviewCanvas: View {
         ZStack {
             Color.white
 
-            if let thumb = model.thumbnail(for: model.selectedPageIndex, maxWidth: pageRect.width) {
-                let content = contentRect(in: pageRect)
+            // 按「源内容实际显示宽度」取图，而不是纸张宽度：
+            // 版面放大到 A4 时内容区比纸张窄，按纸张宽度取会得到偏大的图再被压缩，发糊。
+            // 同时用 .fit 保持比例，不拉伸。
+            let content = contentRect(in: pageRect)
+            if let thumb = model.thumbnail(for: model.selectedPageIndex, maxWidth: content.width) {
                 Image(nsImage: thumb)
                     .resizable()
                     .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
+                    .aspectRatio(contentMode: .fit)
                     .frame(width: content.width, height: content.height)
                     .position(x: content.midX, y: content.midY)
             }

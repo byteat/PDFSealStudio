@@ -164,7 +164,7 @@ struct PreviewCanvas: View {
             Image(systemName: "doc.text")
                 .font(.system(size: 9, weight: .semibold))
             Text("第 \(model.selectedPageIndex + 1) / \(max(model.pageCount, 1)) 页")
-                .font(DS.Type.numeric)
+                .font(DS.Typography.numeric)
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, DS.Space.s)
@@ -216,9 +216,9 @@ struct EmptyStateView: View {
 
             VStack(spacing: DS.Space.xs) {
                 Text("还没有打开文档")
-                    .font(DS.Type.title)
+                    .font(DS.Typography.title)
                 Text("选择一个 PDF 和一印章 PNG，即可在这里预览盖章效果。")
-                    .font(DS.Type.caption)
+                    .font(DS.Typography.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)

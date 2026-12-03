@@ -35,7 +35,7 @@ struct InspectorView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.primary)
                     Text(model.sealURL?.lastPathComponent ?? "透明背景、正方形效果最好")
-                        .font(DS.Type.caption)
+                        .font(DS.Typography.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -96,15 +96,15 @@ struct InspectorView: View {
             if model.sealConfig.scope == .custom {
                 VStack(alignment: .leading, spacing: DS.Space.xs) {
                     Text("页码（逗号分隔）")
-                        .font(DS.Type.caption)
+                        .font(DS.Typography.caption)
                         .foregroundStyle(.secondary)
                     TextField("1,3,5", text: customPagesBinding)
                         .textFieldStyle(.roundedBorder)
-                        .font(DS.Type.numeric)
+                        .font(DS.Typography.numeric)
                         .controlSize(.small)
                     if !model.sealConfig.customPages.isEmpty {
                         Text(validPagesSummary)
-                            .font(DS.Type.caption)
+                            .font(DS.Typography.caption)
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -115,7 +115,7 @@ struct InspectorView: View {
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     HStack(spacing: DS.Space.s) {
                         Text("装订边")
-                            .font(DS.Type.caption)
+                            .font(DS.Typography.caption)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                         Picker("装订边", selection: $model.sealConfig.bindingEdge) {
@@ -131,16 +131,16 @@ struct InspectorView: View {
                     Stepper(value: $model.sealConfig.seamPagesPerStamp, in: 2...50) {
                         HStack(spacing: DS.Space.xs) {
                             Text("每组页数")
-                                .font(DS.Type.caption)
+                                .font(DS.Typography.caption)
                                 .foregroundStyle(.secondary)
                             Text("\(model.sealConfig.seamPagesPerStamp)")
-                                .font(DS.Type.numeric)
+                                .font(DS.Typography.numeric)
                         }
                     }
                     .controlSize(.small)
                     if model.pageCount > 0 {
                         Text(seamSummary)
-                            .font(DS.Type.caption)
+                            .font(DS.Typography.caption)
                             .foregroundStyle(.tertiary)
                     }
                 }
@@ -168,11 +168,11 @@ struct InspectorView: View {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 HStack {
                     Text("基准位置")
-                        .font(DS.Type.caption)
+                        .font(DS.Typography.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text(positionSummary)
-                        .font(DS.Type.numeric)
+                        .font(DS.Typography.numeric)
                         .foregroundStyle(.primary)
                 }
                 // 二维位置用两个细滑杆，横为 X、纵为 Y
@@ -204,7 +204,7 @@ struct InspectorView: View {
             }
 
             Text("也可以直接在预览画布上拖动印章")
-                .font(DS.Type.caption)
+                .font(DS.Typography.caption)
                 .foregroundStyle(.tertiary)
         }
     }
@@ -225,7 +225,7 @@ struct InspectorView: View {
     private var variationCard: some View {
         PanelCard(title: "真实感微调", systemImage: "scribble.variable") {
             Text("每次盖章在位置、角度、深浅、颜色、章纹上做轻微随机变化，仿真实纸张。")
-                .font(DS.Type.caption)
+                .font(DS.Typography.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -280,16 +280,16 @@ struct InspectorView: View {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 HStack(spacing: DS.Space.xs) {
                     Text("随机种子")
-                        .font(DS.Type.caption)
+                        .font(DS.Typography.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text(model.sealConfig.seed == 0 ? "每次随机" : "可复现")
-                        .font(DS.Type.caption)
+                        .font(DS.Typography.caption)
                         .foregroundStyle(.tertiary)
                 }
                 TextField("0 = 每次随机", value: $model.sealConfig.seed, format: .number)
                     .textFieldStyle(.roundedBorder)
-                    .font(DS.Type.numeric)
+                    .font(DS.Typography.numeric)
                     .controlSize(.small)
             }
 
@@ -297,7 +297,7 @@ struct InspectorView: View {
                 withAnimation(DS.Motion.quick) { model.resetSealAppearance() }
             } label: {
                 Label("恢复默认", systemImage: "arrow.counterclockwise")
-                    .font(DS.Type.caption)
+                    .font(DS.Typography.caption)
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
@@ -353,7 +353,7 @@ struct InspectorView: View {
                         withAnimation(DS.Motion.quick) { model.resetAging() }
                     } label: {
                         Label("恢复默认", systemImage: "arrow.counterclockwise")
-                            .font(DS.Type.caption)
+                            .font(DS.Typography.caption)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
@@ -362,7 +362,7 @@ struct InspectorView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             } else {
                 Text("做旧作用于盖章合成后的整页，章会一起呈现扫描质感。")
-                    .font(DS.Type.caption)
+                    .font(DS.Typography.caption)
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -83,7 +83,7 @@ struct ContentView: View {
                         .truncationMode(.middle)
                     if model.hasDocument {
                         Text("\(model.pageCount) 页 · \(pageSizeLabel)")
-                            .font(DS.Type.caption)
+                            .font(DS.Typography.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -150,7 +150,7 @@ struct ContentView: View {
             .disabled(model.selectedPageIndex <= 0)
 
             Text("\(model.selectedPageIndex + 1) / \(model.pageCount)")
-                .font(DS.Type.numeric)
+                .font(DS.Typography.numeric)
                 .frame(minWidth: 52, alignment: .center)
 
             Button {
@@ -181,21 +181,21 @@ struct ContentView: View {
                     .progressViewStyle(.linear)
                     .frame(width: 120)
                 Text(model.progressText)
-                    .font(DS.Type.caption)
+                    .font(DS.Typography.caption)
                     .foregroundStyle(.secondary)
             } else {
                 Image(systemName: statusIcon)
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                 Text(statusText)
-                    .font(DS.Type.caption)
+                    .font(DS.Typography.caption)
                     .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 0)
 
             Text(model.canProcess ? "就绪" : readinessText)
-                .font(DS.Type.caption)
+                .font(DS.Typography.caption)
                 .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, DS.Space.l)

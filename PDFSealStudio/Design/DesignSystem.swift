@@ -43,7 +43,7 @@ enum DS {
 
     // MARK: - 排版
 
-    enum Type {
+    enum Typography {
         static let sectionTitle: Font = .system(size: 11, weight: .semibold)
         static let numeric: Font = .system(size: 11, weight: .medium).monospacedDigit()
         static let caption: Font = .system(size: 11)
@@ -90,7 +90,7 @@ struct SectionHeader: View {
                     .foregroundStyle(.secondary)
             }
             Text(title.uppercased())
-                .font(DS.Type.sectionTitle)
+                .font(DS.Typography.sectionTitle)
                 .kerning(0.6)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
@@ -117,11 +117,11 @@ struct LabeledSlider: View {
         VStack(alignment: .leading, spacing: DS.Space.xxs) {
             HStack(spacing: DS.Space.s) {
                 Text(title)
-                    .font(DS.Type.caption)
+                    .font(DS.Typography.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: DS.Space.s)
                 Text(formatted)
-                    .font(DS.Type.numeric)
+                    .font(DS.Typography.numeric)
                     .foregroundStyle(.primary)
                     .frame(minWidth: 44, alignment: .trailing)
             }

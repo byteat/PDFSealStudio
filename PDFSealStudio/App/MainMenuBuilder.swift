@@ -8,7 +8,7 @@ enum MainMenuBuilder {
     static func build(target: MainWindowController) -> NSMenu {
         let mainMenu = NSMenu()
 
-        mainMenu.addItem(appMenuItem())
+        mainMenu.addItem(appMenuItem(target: target))
         mainMenu.addItem(fileMenuItem(target: target))
         mainMenu.addItem(editMenuItem())
         mainMenu.addItem(viewMenuItem(target: target))
@@ -19,7 +19,7 @@ enum MainMenuBuilder {
 
     // MARK: - 应用菜单
 
-    private static func appMenuItem() -> NSMenuItem {
+    private static func appMenuItem(target: MainWindowController) -> NSMenuItem {
         let item = NSMenuItem()
         let menu = NSMenu()
         item.submenu = menu
@@ -27,6 +27,14 @@ enum MainMenuBuilder {
         menu.addItem(withTitle: "关于 PDF盖章",
                      action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
                      keyEquivalent: "")
+        menu.addItem(.separator())
+
+        // HIG settings.md：设置项放在 App 菜单，快捷键 ⌘,
+        let settings = menu.addItem(withTitle: "设置…",
+                                    action: #selector(MainWindowController.openSettingsAction(_:)),
+                                    keyEquivalent: ",")
+        settings.target = target
+
         menu.addItem(.separator())
         menu.addItem(withTitle: "隐藏 PDF盖章",
                      action: #selector(NSApplication.hide(_:)),

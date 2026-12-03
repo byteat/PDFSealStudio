@@ -15,6 +15,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     private var pageStepper: NSSegmentedControl?
     private var exportToolbarItem: NSToolbarItem?
     private var statusLabel: NSTextField?
+    /// 设置窗口（HIG：独立窗口，非工具栏按钮）
+    private var settingsController: SettingsWindowController?
     private var cancellables = Set<AnyCancellable>()
     private var toastHost: NSView?
 
@@ -27,9 +29,10 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
             backing: .buffered,
             defer: false
         )
-        window.title = "PDF盖章"
+        // HIG toolbars.md › Titles：不要用应用名当窗口标题，标题应说明内容且 ≤15 字符
+        window.title = "未打开文档"
         window.toolbarStyle = .unified
-        window.minSize = NSSize(width: 940, height: 600)
+        window.minSize = NSSize(width: 760, height: 520)
         window.center()
         window.setFrameAutosaveName("PDFSealMainWindow")
 
@@ -158,8 +161,17 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        // 翻页控件放在最左，紧邻打开/印章，符合「先选页再操作」的顺序
-        [Item.pages, .flexibleSpace, Item.open, Item.seal, .flexibleSpace, Item.inspector, Item.export]
+        // HIG toolbars.md › Item groupings：三段式，最多三组
+        // - leading：文档动作与翻页（用户最先确定「在哪个文件、第几页」）
+        // - center：留空，系统会把内容标题放这里
+        // - trailing：常驻的面板开关 + 唯一主动作（导出）
+        [
+            Item.open, Item.seal, .space, Item.pages,
+            .flexibleSpace,
+            Item.inspector,
+            .space,
+            Item.export,
+        ]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -177,8 +189,12 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         case Item.inspector:
             return button(Item.inspector, "参数面板", "sidebar.trailing", #selector(toggleInspectorAction(_:)))
         case Item.export:
+            // HIG toolbars.md › Actions：关键动作用 .prominent 样式，只设一个，放 trailing
             let item = button(Item.export, "盖章并导出", "square.and.arrow.down", #selector(exportAction(_:)))
             item.isBordered = true
+            if #available(macOS 11.0, *) {
+                item.isNavigational = false
+            }
             exportToolbarItem = item
             return item
         case Item.pages:
@@ -273,9 +289,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     }
 
     private func refresh() {
-        let title = model.hasDocument
-            ? "\(model.documentName) — PDF盖章"
-            : "PDF盖章"
+        // HIG toolbars.md › Titles：标题说明内容，不用应用名；过长交给系统截断
+        let title = model.hasDocument ? model.documentName : "未打开文档"
         // 标题只有真变了才写：反复赋同值也会触发窗口重新布局
         if window?.title != title {
             window?.title = title
@@ -306,6 +321,15 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     @objc func exportAction(_ sender: Any?) { model.process() }
     @objc func previousPageAction(_ sender: Any?) { model.selectedPageIndex = max(0, model.selectedPageIndex - 1) }
     @objc func nextPageAction(_ sender: Any?) { model.selectedPageIndex = min(max(0, model.pageCount - 1), model.selectedPageIndex + 1) }
+
+    @objc func openSettingsAction(_ sender: Any?) {
+        if settingsController == nil {
+            settingsController = SettingsWindowController(model: model)
+        }
+        // HIG：设置窗口不是普通文档窗口，避免跟随文档窗口一起关闭
+        settingsController?.showWindow(nil)
+        settingsController?.window?.makeKeyAndOrderFront(nil)
+    }
 
     @objc func toggleInspectorAction(_ sender: Any?) {
         guard let item = inspectorItem else { return }

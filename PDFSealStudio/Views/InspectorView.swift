@@ -17,7 +17,6 @@ struct InspectorView: View {
                 placementCard
                 variationCard
                 agingCard
-                settingsCard
                 }
                 .disabled(model.busy)
                 .opacity(model.busy ? 0.55 : 1)
@@ -410,37 +409,6 @@ struct InspectorView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .controlSize(.small)
-        }
-    }
-
-    // MARK: - 设置保存
-
-    private var settingsCard: some View {
-        PanelCard(title: "设置", systemImage: "tray.and.arrow.down") {
-            HStack(spacing: DS.Space.s) {
-                Button {
-                    model.saveSettings()
-                    model.show(.success, "设置已保存")
-                } label: {
-                    Label("保存设置", systemImage: "square.and.arrow.down")
-                        .font(DS.Typography.caption)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button(role: .destructive) {
-                    model.resetSettingsToDefault()
-                } label: {
-                    Label("重置设置", systemImage: "arrow.counterclockwise")
-                        .font(DS.Typography.caption)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            Text("关闭窗口时自动保存，下次打开沿用上次的设置。")
-                .font(DS.Typography.caption)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -57,6 +57,9 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
 
         // 左：预览画布
         let previewHost = NSHostingView(rootView: PreviewCanvas(model: model))
+        // NSHostingView 有自己的 intrinsicContentSize；交给分栏拉伸即可，
+        // 不要把 translatesAutoresizingMaskIntoConstraints 关掉后又不给约束，
+        // 否则分栏会按 0 尺寸排布。
         let previewVC = NSViewController()
         previewVC.view = previewHost
         let previewItem = NSSplitViewItem(viewController: previewVC)
@@ -79,7 +82,15 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         let statusBar = buildStatusBar()
         let container = NSView()
 
-        addChild(splitController)
+        // NSWindowController 没有 addChild；分栏控制器作为内容视图控制器，
+        // 由窗口持有其生命周期（NSWindowController.contentViewController 为 strong）。
+        let rootController = NSViewController()
+        rootController.view = container
+        window.contentViewController = rootController
+
+        // NSSplitViewController 自身的父子关系要在 rootController 上建立
+        rootController.addChild(splitController)
+
         container.addSubview(splitController.view)
         container.addSubview(statusBar)
         splitController.view.translatesAutoresizingMaskIntoConstraints = false
@@ -96,8 +107,6 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
             statusBar.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             statusBar.heightAnchor.constraint(equalToConstant: 26),
         ])
-
-        window.contentView = container
     }
 
     private func buildStatusBar() -> NSView {

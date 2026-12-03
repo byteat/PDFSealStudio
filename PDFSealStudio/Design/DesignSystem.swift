@@ -59,6 +59,13 @@ enum DS {
         static let title: Font = .system(size: 15, weight: .semibold)
     }
 
+    /// AppKit 侧的字号（NSFont 需要 CGFloat，不能用 SwiftUI.Font）
+    enum FontSize {
+        static let caption: CGFloat = 11
+        static let body: CGFloat = 12
+        static let title: CGFloat = 13
+    }
+
     // MARK: - 描边色
 
     static var hairline: Color { Color(nsColor: .separatorColor) }

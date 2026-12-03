@@ -31,7 +31,7 @@
 		A2000004000000000000001 /* SealRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engines/SealRenderer.swift; sourceTree = "<group>"; };
 		A2000005000000000000001 /* PDFProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engines/PDFProcessor.swift; sourceTree = "<group>"; };
 		A2000006000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		A2000009000000000000001 /* PDFSealStudio.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PDFSealStudio.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000009000000000000001 /* PDF盖章.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "PDF盖章.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000700000000000000 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Design/DesignSystem.swift; sourceTree = "<group>"; };
 		A2000000800000000000000 /* StudioModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models/StudioModel.swift; sourceTree = "<group>"; };
 		A2000000900000000000000 /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/InspectorView.swift; sourceTree = "<group>"; };
@@ -93,7 +93,7 @@
 		A4000002000000000000001 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A2000009000000000000001 /* PDFSealStudio.app */,
+				A2000009000000000000001 /* PDF盖章.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -115,7 +115,7 @@
 			);
 			name = PDFSealStudio;
 			productName = PDFSealStudio;
-			productReference = A2000009000000000000001 /* PDFSealStudio.app */;
+			productReference = A2000009000000000000001 /* PDF盖章.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -248,8 +248,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.byteat.PDFSealStudio;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.byteat.PDFSeal;
+				PRODUCT_NAME = "PDF盖章";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -271,8 +271,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.byteat.PDFSealStudio;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.byteat.PDFSeal;
+				PRODUCT_NAME = "PDF盖章";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};

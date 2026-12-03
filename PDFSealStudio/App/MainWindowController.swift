@@ -27,11 +27,11 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
             backing: .buffered,
             defer: false
         )
-        window.title = "PDF 盖章与做旧"
+        window.title = "PDF盖章"
         window.toolbarStyle = .unified
         window.minSize = NSSize(width: 940, height: 600)
         window.center()
-        window.setFrameAutosaveName("PDFSealStudioMainWindow")
+        window.setFrameAutosaveName("PDFSealMainWindow")
 
         super.init(window: window)
 
@@ -149,7 +149,7 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     }
 
     private func buildToolbar() {
-        let toolbar = NSToolbar(identifier: "PDFSealStudioToolbar")
+        let toolbar = NSToolbar(identifier: "PDFSealToolbar")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = true
@@ -274,8 +274,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
 
     private func refresh() {
         let title = model.hasDocument
-            ? "\(model.documentName) — PDF 盖章与做旧"
-            : "PDF 盖章与做旧"
+            ? "\(model.documentName) — PDF盖章"
+            : "PDF盖章"
         // 标题只有真变了才写：反复赋同值也会触发窗口重新布局
         if window?.title != title {
             window?.title = title

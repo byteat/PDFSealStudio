@@ -24,11 +24,11 @@ enum MainMenuBuilder {
         let menu = NSMenu()
         item.submenu = menu
 
-        menu.addItem(withTitle: "关于 PDFSealStudio",
+        menu.addItem(withTitle: "关于 PDF盖章",
                      action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
                      keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "隐藏 PDFSealStudio",
+        menu.addItem(withTitle: "隐藏 PDF盖章",
                      action: #selector(NSApplication.hide(_:)),
                      keyEquivalent: "h")
 
@@ -41,7 +41,7 @@ enum MainMenuBuilder {
                      action: #selector(NSApplication.unhideAllApplications(_:)),
                      keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 PDFSealStudio",
+        menu.addItem(withTitle: "退出 PDF盖章",
                      action: #selector(NSApplication.terminate(_:)),
                      keyEquivalent: "q")
         return item

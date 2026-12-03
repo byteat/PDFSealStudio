@@ -8,7 +8,7 @@ import CoreGraphics
 /// 不保存：文档路径、印章路径、当前预览页（这些属于一次会话，重启后重新来过更自然）。
 enum SettingsStore {
 
-    private static let prefix = "PDFSealStudio."
+    private static let prefix = "PDFSeal."
 
     private enum Key {
         static let sealConfig = prefix + "sealConfig"

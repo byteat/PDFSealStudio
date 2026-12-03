@@ -33,17 +33,36 @@ final class PDFSealStudioTests: XCTestCase {
         XCTAssertEqual(strokes.map(\.pageIndex), [0, 2])
     }
 
-    func testSeamCoversAllPagesAndBreaks() {
+    func testSeamCoversEveryPage() {
         var config = SealConfig()
         config.scope = .seam
-        config.seamPagesPerStamp = 10
+        config.seamPagesRangeLower = 8
+        config.seamPagesRangeUpper = 12
         let pageCount = 25
         let sizes = Array(repeating: (CGFloat(595), CGFloat(842)), count: pageCount)
-        let strokes = PDFProcessor.planStrokes(config: config, pageSizes: sizes)
-        // 每页都应有骑缝章切片（外加首尾各一枚完整章迹）
+        let plan = PDFProcessor.makeSeamPlan(pageCount: pageCount, config: config)
+        let strokes = PDFProcessor.planStrokes(config: config, pageSizes: sizes, seamPlan: plan)
+
+        // 每一页都必须至少有一条切片（分段覆盖全篇，不留空页）
         let touched = Set(strokes.map(\.pageIndex))
         XCTAssertEqual(touched.count, pageCount)
-        XCTAssertGreaterThan(strokes.count, pageCount)
+
+        // 相邻两章在交界页重叠：整篇至少有一页同时挂两条切片
+        let coexist = (0..<pageCount).filter { plan.stampIndices(forPage: $0).count >= 2 }
+        XCTAssertFalse(coexist.isEmpty)
+    }
+
+    func testSeamSlicesSumToStampWidth() {
+        var config = SealConfig()
+        config.scope = .seam
+        let plan = PDFProcessor.makeSeamPlan(pageCount: 25, config: config)
+        let stampWidth = config.sealDiameterMM * PDFProcessor.pointsPerMillimeter
+
+        // 每枚章的各页切片合计必须等于整章宽，否则跨页拼不回完整圆
+        for index in 0..<plan.stampCount {
+            let sum = plan.sliceWidths(stamp: index).reduce(0, +)
+            XCTAssertEqual(sum, stampWidth, accuracy: 0.01)
+        }
     }
 
     func testSeedReproducible() {

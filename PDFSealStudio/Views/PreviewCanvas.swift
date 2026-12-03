@@ -14,6 +14,10 @@ struct PreviewCanvas: View {
 
     @State private var dragOffset: CGSize = .zero
     @State private var isDragging = false
+    /// 骑缝章拖动开始时记录的 basePosition.y。
+    /// 拖动过程中用「起点 + 位移」换算，而不是拿 translation 当绝对位置，
+    /// 否则每帧都会以当前值重新起算，章跟不上鼠标。
+    @State private var seamDragStartY: CGFloat?
 
     private let canvasPadding: CGFloat = 24
 
@@ -162,7 +166,8 @@ struct PreviewCanvas: View {
             .interpolation(.high)
             .frame(width: offseted.width, height: offseted.height)
             .opacity(previewAlpha)
-            .rotationEffect(.degrees(-Double(model.sealConfig.jitterAngle) * 0.5))
+            // 骑缝章不旋转：旋转会让切条拼不回整圆，与导出行为保持一致
+            .rotationEffect(.degrees(isSeam ? 0 : -Double(model.sealConfig.jitterAngle) * 0.5))
             .mask(wearMask(side: offseted.width))
             .shadow(color: .black.opacity(0.12), radius: isSeam ? 0 : 3, x: 0, y: isSeam ? 0 : 1)
             .position(x: offseted.midX, y: offseted.midY)
@@ -183,13 +188,23 @@ struct PreviewCanvas: View {
                             .offset(x: clipCanvas.minX - pageRect.minX,
                                     y: clipCanvas.minY - pageRect.minY)
                     }
-                    // 骑缝章只允许纵向拖动：横向固定贴页边
+                    // 骑缝章只允许纵向拖动：横向固定贴页边。
+                    // 用「按下时的 Y + 位移 / 页高」换算，章跟随鼠标；画布 y 向下，配置 y 向上，故取负。
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
-                                let ny = 1 - (pageRect.minY + pageRect.height * (1 - model.sealConfig.basePosition.y)
-                                              + value.translation.height - pageRect.minY) / pageRect.height
-                                model.sealConfig.basePosition.y = min(max(ny, 0.05), 0.95)
+                                // 首次回调记录起点，之后一直基于同一起点换算
+                                let startY = seamDragStartY
+                                    ?? model.sealConfig.basePosition.y
+                                if seamDragStartY == nil { seamDragStartY = startY }
+
+                                let delta = -value.translation.height / max(pageRect.height, 1)
+                                let ny = startY + delta
+                                let margin = stampHalfHeightRatio(in: pageRect, stroke: stroke)
+                                model.sealConfig.basePosition.y = min(max(ny, margin), 1 - margin)
+                            }
+                            .onEnded { _ in
+                                seamDragStartY = nil
                             }
                     )
                     .help("上下拖动调整骑缝章纵向位置（横向固定贴页边）")
@@ -212,6 +227,14 @@ struct PreviewCanvas: View {
                 )
                 .help("拖动调整印章位置")
         )
+    }
+
+    /// 骑缝章在纵向被夹紧时需要的边距比例（半个章高 / 页高）。
+    /// 保证拖动时章不会有一半跑出纸外。
+    private func stampHalfHeightRatio(in pageRect: CGRect, stroke: SealStrokeOnCanvas) -> CGFloat {
+        let pagePt = model.currentOutputSize
+        guard pagePt.height > 0 else { return 0.05 }
+        return min(0.45, (stroke.rect.height / 2) / pagePt.height)
     }
 
     /// 预览用浓淡：以 0.92 为基准，叠加抖动幅度

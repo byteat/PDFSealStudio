@@ -148,10 +148,14 @@ enum PDFProcessor {
                     + stampW * 0.9 * CGFloat(extra / max(1, capacity) + 1) * 0.15
             }
 
-            // 整组共享同一份抖动与变化参数：
-            // 骑缝章是「一枚章跨页切开」，每页各自随机会让跨页拼不回去。
-            let groupJitter = rng.next(-Double(config.jitterPosition)...Double(config.jitterPosition))
-            let groupVariation = SealRenderer.makeVariation(config: config, rng: &rng,
+            // 骑缝章不做任何抖动：
+            // 它是「一枚章跨页切开后拼回原样」，位置抖会让各页接缝错位、
+            // 角度抖会让切条旋转后拼不回整圆，两者都破坏拼接。
+            // 因此位置与角度强制为 0，只保留颜色/磨损这类不影响几何的变化。
+            var seamConfig = config
+            seamConfig.jitterPosition = 0
+            seamConfig.jitterAngle = 0
+            let groupVariation = SealRenderer.makeVariation(config: seamConfig, rng: &rng,
                                                             targetSize: CGSize(width: stampW, height: stampW))
 
             for page in start...end {
@@ -159,7 +163,6 @@ enum PDFProcessor {
                 let local = page - start
                 // 骑缝章直接贴页边，不留内边距
                 let inset: CGFloat = 0
-                let jitter = groupJitter
 
                 // 本页那一条的宽度（不均匀）
                 let sliceW = edges[local + 1] - edges[local]
@@ -172,7 +175,7 @@ enum PDFProcessor {
                     ? edgeX - sliceW
                     : edgeX
                 // 纵向位置按组排布；不同页高不一致时以本页为准做夹紧
-                let rawY = centerY - stampW / 2 + jitter
+                let rawY = centerY - stampW / 2
                 let y = min(max(rawY, inset), max(inset, h - stampW - inset))
 
                 // 章整体位置：让本页那一条落到 sliceLeft 上

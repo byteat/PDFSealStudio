@@ -295,31 +295,39 @@ struct InspectorView: View {
 
     private var variationCard: some View {
         PanelCard(title: "真实感微调", systemImage: "scribble.variable") {
-            Text("每次盖章在位置、角度、深浅、颜色、章纹上做轻微随机变化，仿真实纸张。")
-                .font(DS.Typography.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if model.sealConfig.scope == .seam {
+                // 骑缝章：位置与角度抖会破坏跨页拼接，不提供这两项
+                Text("骑缝章不提供位置与角度抖动：跨页切开的一枚章需要严格对齐才能拼回整圆。")
+                    .font(DS.Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("每次盖章在位置、角度、深浅、颜色、章纹上做轻微随机变化，仿真实纸张。")
+                    .font(DS.Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            LabeledSlider(
-                title: "位置抖动",
-                value: Binding(
-                    get: { Double(model.sealConfig.jitterPosition) },
-                    set: { model.sealConfig.jitterPosition = CGFloat($0) }
-                ),
-                range: 0...20,
-                decimals: 0,
-                unit: " pt"
-            )
-            LabeledSlider(
-                title: "角度抖动",
-                value: Binding(
-                    get: { Double(model.sealConfig.jitterAngle) },
-                    set: { model.sealConfig.jitterAngle = CGFloat($0) }
-                ),
-                range: 0...25,
-                decimals: 0,
-                unit: "°"
-            )
+                LabeledSlider(
+                    title: "位置抖动",
+                    value: Binding(
+                        get: { Double(model.sealConfig.jitterPosition) },
+                        set: { model.sealConfig.jitterPosition = CGFloat($0) }
+                    ),
+                    range: 0...20,
+                    decimals: 0,
+                    unit: " pt"
+                )
+                LabeledSlider(
+                    title: "角度抖动",
+                    value: Binding(
+                        get: { Double(model.sealConfig.jitterAngle) },
+                        set: { model.sealConfig.jitterAngle = CGFloat($0) }
+                    ),
+                    range: 0...25,
+                    decimals: 0,
+                    unit: "°"
+                )
+            }
             LabeledSlider(
                 title: "深浅抖动",
                 value: Binding(

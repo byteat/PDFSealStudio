@@ -1,4 +1,4 @@
-name: Build PDFSealStudio
+name: Build PDFSeal
 
 on:
   push:
@@ -6,22 +6,24 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 权限：发布 release 需要 contents: write
+permissions:
+  contents: write
+
 # Xcode 27 runner：仅 arm64（Apple 芯片），macOS 27，预装 Xcode 27 工具链。
-# 用户要求 Xcode 27.2 SDK。runner 镜像当前预装 27.1；若镜像已提供 27.2 则优先用它，
-# 否则退回 27.1（对本项目所用的 SwiftUI / PDFKit / CoreImage API 无差异）。
 # 参考：https://blog.github.com/changelog/2026-09-10-xcode-27-runner-image-now-runs-on-macos-27/
 jobs:
   build:
     runs-on: xcode-27
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Select highest installed Xcode 27.x
         run: |
           echo "=== installed Xcode 27.x ==="
           # 镜像里的目录名可能是 Xcode_27.2.app / Xcode_27.2.0.app / Xcode_27.1.app 等，
-          # 用序号排序后取最高的一个，避免写死路径名匹配不到。
+          # 用版本排序取最高的一个，避免写死路径名匹配不到。
           CANDIDATES=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V)
           echo "$CANDIDATES"
           BEST=$(echo "$CANDIDATES" | tail -1)
@@ -34,6 +36,14 @@ jobs:
           echo "=== active toolchain ==="
           xcode-select -p
           xcodebuild -version
+
+      - name: Read version
+        id: version
+        run: |
+          V=$(grep -m1 'MARKETING_VERSION = ' PDFSealStudio.xcodeproj/project.pbxproj \
+              | sed 's/.*= \(.*\);/\1/' | tr -d ' ')
+          echo "value=$V" >> "$GITHUB_OUTPUT"
+          echo "版本: $V"
 
       - name: Build (unsigned)
         run: |
@@ -49,17 +59,74 @@ jobs:
 
       - name: Package .app
         run: |
-          mkdir -p artifact
-          cp -R build/Build/Products/Release/PDFSealStudio.app artifact/
+          set -euo pipefail
+          # 动态查找产物，避免改名或路径变化导致下面 hdiutil 找不到文件。
+          # 历史上这里写死路径，runner 上偶发 No such file or directory。
+          APP=$(find build/Build/Products -maxdepth 2 -name "*.app" -type d | head -1)
+          if [ -z "$APP" ]; then
+            echo "::error::未找到 .app 产物"
+            find build -maxdepth 4 -name "*.app" -print || true
+            exit 1
+          fi
+          echo "找到产物: $APP"
+          APP_NAME=$(basename "$APP")
+          echo "APP_NAME=$APP_NAME" >> "$GITHUB_ENV"
+          rm -rf artifact && mkdir -p artifact
+          ditto "$APP" "artifact/$APP_NAME"
+          # 确认可执行文件存在，避免打包出空壳
+          EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "artifact/$APP_NAME/Contents/Info.plist")
+          test -x "artifact/$APP_NAME/Contents/MacOS/$EXEC"
+          echo "打包完成: artifact/$APP_NAME"
 
       - name: Create unsigned DMG
         run: |
-          hdiutil create -volname PDFSealStudio \
-            -srcfolder artifact/PDFSealStudio.app \
-            -ov -format UDZO PDFSealStudio.dmg
+          set -euo pipefail
+          DMG="PDFSeal-${{ steps.version.outputs.value }}.dmg"
+          echo "DMG_NAME=$DMG" >> "$GITHUB_ENV"
+          rm -f "$DMG"
+          # 先写临时目录，避免 hdiutil 对同一路径重复操作时的偶发失败
+          STAGE=$(mktemp -d)
+          ditto "artifact/$APP_NAME" "$STAGE/$APP_NAME"
+          for attempt in 1 2 3; do
+            if hdiutil create -volname "PDFSeal" -srcfolder "$STAGE" -ov -format UDZO "$DMG"; then
+              break
+            fi
+            echo "hdiutil 第 $attempt 次失败，重试…"
+            sleep 3
+          done
+          hdiutil verify "$DMG"
+          ls -lh "$DMG"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: PDFSealStudio-unsigned
-          path: PDFSealStudio.dmg
+          name: PDFSeal-unsigned
+          path: ${{ env.DMG_NAME }}
+
+      # 只在 main 分支的 push 上发布，PR 只构建不发布
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          V="${{ steps.version.outputs.value }}"
+          TAG="v$V"
+          NOTES="RELEASE_NOTES_${V}.md"
+          echo "发布 $TAG"
+
+          # 已存在同名 release 时先删除，便于同一版本重跑
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "已存在 $TAG，先删除"
+            gh release delete "$TAG" --yes
+            git push --delete origin "$TAG" || true
+          fi
+
+          if [ -f "$NOTES" ]; then
+            gh release create "$TAG" "${{ env.DMG_NAME }}" \
+              --title "$TAG" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" "${{ env.DMG_NAME }}" \
+              --title "$TAG" --generate-notes
+          fi
+          echo "完成: https://github.com/${{ github.repository }}/releases/tag/$TAG"

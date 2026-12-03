@@ -10,7 +10,6 @@ import SwiftUI
 /// 依据：claude-code-apple-skills 的 `macos/appkit-swiftui-bridge`，
 /// 「用 NSHostingView/Controller 在 AppKit 应用里承载 SwiftUI 内容」。
 /// 窗口行为交给 AppKit，结构化 UI 用 SwiftUI 表达，两侧不互相打补丁。
-@main
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var windowController: MainWindowController?

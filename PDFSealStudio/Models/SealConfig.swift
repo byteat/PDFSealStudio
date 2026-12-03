@@ -72,6 +72,19 @@ struct SealConfig {
     var seamPagesRangeUpper: Int = 12
     var seamRowCount: Int = 1                    // 多组骑缝章的纵向排数
 
+    /// 相邻两枚章在交界处重叠的页数占比范围（相对两章中较小页数）。
+    /// 重叠区里的页会同时出现前一枚章与后一枚章的切片，模拟真实接缝处补盖一枚章。
+    /// 默认 20%–50%，页数向上取整。
+    var seamOverlapRatioLower: Double = 0.20
+    var seamOverlapRatioUpper: Double = 0.50
+
+    /// 规范化后的重叠占比范围（0–0.9，下限不高于上限）
+    var seamOverlapRatio: ClosedRange<Double> {
+        let lo = min(max(0, seamOverlapRatioLower), 0.9)
+        let hi = min(max(lo, seamOverlapRatioUpper), 0.9)
+        return lo...hi
+    }
+
     /// 规范化后的范围（保证 2 ≤ lower ≤ upper ≤ 上限）
     var seamPagesRange: ClosedRange<Int> {
         let lo = max(2, min(seamPagesRangeLower, seamPagesRangeUpper))

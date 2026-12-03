@@ -36,61 +36,11 @@ enum PDFProcessor {
     /// 毫米 → 点。PDF 用 72 pt = 1 英寸，1 英寸 = 25.4 mm。
     static let pointsPerMillimeter: CGFloat = 72.0 / 25.4
 
-    /// 骑缝章切片方案：一次算好、后续复用。
-    ///
-    /// 为什么必须冻结：切片宽度是用随机权重分配的，而 `seed = 0` 表示「每次重新随机」。
-    /// 若每次预览刷新（点页面、点印章、拖参数）都重算一遍，每页拿到的宽度就变了，
-    /// 跨页自然拼不回完整的圆。所以切片方案在「导入印章」时生成一次并固定。
-    struct SeamPlan: Equatable {
-        /// 每组页数
-        var pagesPerStamp: Int
-        /// 装订边
-        var bindingEdge: BindingEdge
-        /// 章直径（毫米）
-        var diameterMM: CGFloat
-        /// 每组各页的切片宽度（pt），下标=组内页序号。总和恒等于章宽。
-        var sliceWidths: [[CGFloat]]
-        /// 每组共享的随机种子（用于颜色/磨损等非几何变化）
-        var groupSeeds: [UInt64]
-
-        /// 章宽（pt）
-        var stampWidth: CGFloat { diameterMM * pointsPerMillimeter }
-    }
-
-    /// 生成骑缝章切片方案。只在导入印章或明确重置时调用。
-    /// - Parameter seed: 0 表示这一次随机取一个固定种子并记录进方案
-    static func makeSeamPlan(pageCount: Int, config: SealConfig) -> SeamPlan {
-        let groupSize = max(2, config.seamPagesPerStamp)
-        let groups = max(1, (max(pageCount, 1) + groupSize - 1) / groupSize)
-        let stampW = config.sealDiameterMM * pointsPerMillimeter
-
-        // 用一个「一次性」随机源：seed=0 时取一个固定下来的值，避免下次再来变
-        var rng = SealRenderer.RNG(seed: config.seed)
-
-        var widths: [[CGFloat]] = []
-        var seeds: [UInt64] = []
-        for g in 0..<groups {
-            let start = g * groupSize
-            let pages = max(1, min(groupSize, max(pageCount, 1) - start))
-            let weights = sliceWeights(count: pages, rng: &rng)
-            widths.append(weights.map { $0 * stampW })
-            // 每组一个固定种子，供渲染时生成颜色/磨损变化
-            seeds.append(rng.next())
-        }
-
-        return SeamPlan(pagesPerStamp: groupSize,
-                        bindingEdge: config.bindingEdge,
-                        diameterMM: config.sealDiameterMM,
-                        sliceWidths: widths,
-                        groupSeeds: seeds)
-    }
-
     /// 依据版面预设与源页尺寸，算出输出页尺寸与内容矩形。
     /// 等比缩放后居中留白；不裁切，避免丢内容。
     static func layout(sourceSize: CGSize, target: CGSize?) -> PageLayout {
         guard let target, target.width > 0, target.height > 0,
               sourceSize.width > 0, sourceSize.height > 0 else {
-            // 保持原尺寸
             return PageLayout(pageSize: sourceSize,
                               contentRect: CGRect(origin: .zero, size: sourceSize),
                               renderScale: 2)
@@ -102,6 +52,61 @@ enum PDFProcessor {
         return PageLayout(pageSize: target,
                           contentRect: CGRect(origin: origin, size: content),
                           renderScale: 2)
+    }
+
+    /// 骑缝章切片方案：一次算好、后续复用。
+    ///
+    /// 设计要点（用户明确要求）：
+    /// - **每一枚完整的章固定一个随机 seed**，章与章之间 seed 不同；
+    /// - 某个章的切片宽度只由它自己的 seed 推导，因此：
+    ///   · 同一枚章无论重算多少次，切片宽度都不变 → 跨页能拼回完整圆；
+    ///   · 不同枚章各自 seed 不同 → 组与组之间的宽窄节奏不一样，不像复制。
+    ///
+    /// 过去的问题是用同一个全局 rng 按顺序抽取，一旦重算顺序或次数变了，
+    /// 每枚章拿到的宽度就全变，无法拼接。
+    struct SeamPlan: Equatable {
+        /// 每组页数
+        var pagesPerStamp: Int
+        /// 装订边
+        var bindingEdge: BindingEdge
+        /// 章直径（毫米）
+        var diameterMM: CGFloat
+        /// 每枚章的随机种子（下标=第几枚章/第几组）
+        var stampSeeds: [UInt64]
+
+        /// 章宽（pt）
+        var stampWidth: CGFloat { diameterMM * pointsPerMillimeter }
+
+        /// 第 g 枚章各页的切片宽度（pt），由该章自己的 seed 推导，总和等于章宽。
+        func sliceWidths(stamp index: Int, pageCountInGroup pages: Int) -> [CGFloat] {
+            let seed = stampSeeds.indices.contains(index) ? stampSeeds[index] : 0x9E3779B97F4A7C15
+            var rng = SealRenderer.RNG(seed: seed == 0 ? 0x9E3779B97F4A7C15 : seed)
+            let weights = PDFProcessor.sliceWeights(count: max(1, pages), rng: &rng)
+            return weights.map { $0 * stampWidth }
+        }
+    }
+
+    /// 生成骑缝章切片方案。只在导入印章、页数变化、改每组页数时调用。
+    /// - Parameter seed: 0 表示这次随机取一组种子并固定下来
+    static func makeSeamPlan(pageCount: Int, config: SealConfig) -> SeamPlan {
+        let groupSize = max(2, config.seamPagesPerStamp)
+        let groups = max(1, (max(pageCount, 1) + groupSize - 1) / groupSize)
+
+        // 每个章一个独立种子：以 seed 为基底派生，保证同一次生成内各章不同、
+        // 且整个方案可复现（seed 固定时结果固定）。
+        var baseRng = SealRenderer.RNG(seed: config.seed)
+        var seeds: [UInt64] = []
+        seeds.reserveCapacity(groups)
+        for _ in 0..<groups {
+            var v = baseRng.next()
+            if v == 0 { v = 0x9E3779B97F4A7C15 }
+            seeds.append(v)
+        }
+
+        return SeamPlan(pagesPerStamp: groupSize,
+                        bindingEdge: config.bindingEdge,
+                        diameterMM: config.sealDiameterMM,
+                        stampSeeds: seeds)
     }
 
     // MARK: - 规划盖章位置
@@ -178,27 +183,35 @@ enum PDFProcessor {
             let end = min(n - 1, start + groupSize - 1)
             let pages = end - start + 1
 
-            // 切片宽度直接取冻结方案，不再现场随机。
-            // 这是「能拼回完整圆」的前提：同一份文档每次预览/导出都用同一组宽度。
-            let frozen: [CGFloat]
-            if plan.sliceWidths.indices.contains(g) {
-                frozen = plan.sliceWidths[g]
-            } else if let last = plan.sliceWidths.last {
-                frozen = last
-            } else {
-                frozen = Array(repeating: stampW / CGFloat(max(pages, 1)), count: pages)
+            // 切片宽度由「这一枚章自己的 seed」推导：
+            // 同一枚章重算多少次都得到同一组宽度，因此能拼回完整圆；
+            // 不同枚章 seed 不同，宽窄节奏因此各不相同。
+            let frozen = plan.sliceWidths(stamp: g, pageCountInGroup: pages)
+            // 必须正好为 pages 段：方案与当前页数可能不一致
+            // （例如方案按 10 页生成，之后又载入了别的文档）。
+            // 少于 pages 时用均值补齐，多则截断，否则后续 edges[local+1] 会越界崩溃。
+            var widths = Array(frozen.prefix(pages))
+            if widths.count < pages {
+                let fallback = widths.isEmpty
+                    ? stampW / CGFloat(pages)
+                    : widths.reduce(0, +) / CGFloat(widths.count)
+                widths.append(contentsOf: Array(repeating: fallback, count: pages - widths.count))
             }
+
+            // 归一化到当前章宽（容忍用户中途改动直径）
+            let totalWidth = widths.reduce(0, +)
+            if totalWidth > 0, abs(totalWidth - stampW) > 0.01 {
+                let k = stampW / totalWidth
+                widths = widths.map { $0 * k }
+            }
+
             var edges: [CGFloat] = [0]
             var acc: CGFloat = 0
-            for wLocal in frozen.prefix(pages) {
+            for wLocal in widths {
                 acc += wLocal
                 edges.append(acc)
             }
-            // 归一化到当前章宽，容忍用户中途改动直径
-            if let lastEdge = edges.last, lastEdge > 0, abs(lastEdge - stampW) > 0.01 {
-                let k = stampW / lastEdge
-                edges = edges.map { $0 * k }
-            }
+            // 浮点误差兜底，保证最后一段正好落在章宽上
             edges[edges.count - 1] = stampW
 
             // 纵向位置：前 capacity 组按章高依次下排；超出的组叠回上方，
@@ -219,9 +232,9 @@ enum PDFProcessor {
             var seamConfig = config
             seamConfig.jitterPosition = 0
             seamConfig.jitterAngle = 0
-            // 每组用方案里记录的固定种子，保证颜色/磨损也稳定
-            let groupSeed = plan.groupSeeds.indices.contains(g) ? plan.groupSeeds[g] : config.seed
-            var groupRng = SealRenderer.RNG(seed: groupSeed == 0 ? 1 : groupSeed)
+            // 颜色/磨损也用这一枚章自己的 seed，与切片宽度同源，保证整体稳定
+            let stampSeed = plan.stampSeeds.indices.contains(g) ? plan.stampSeeds[g] : config.seed
+            var groupRng = SealRenderer.RNG(seed: stampSeed == 0 ? 1 : stampSeed)
             let groupVariation = SealRenderer.makeVariation(config: seamConfig, rng: &groupRng,
                                                             targetSize: CGSize(width: stampW, height: stampW))
 
@@ -332,15 +345,16 @@ enum PDFProcessor {
         for i in 0..<document.pageCount {
             guard let page = document.page(at: i) else { continue }
             let srcBounds = page.bounds(for: .mediaBox)
-            let layout = layout(sourceSize: srcBounds.size, target: targets.indices.contains(i) ? targets[i] : nil)
+            let pageLayout = PDFProcessor.layout(sourceSize: srcBounds.size,
+                                                 target: targets.indices.contains(i) ? targets[i] : nil)
 
-            guard let cg = renderPage(page, source: srcBounds, layout: layout,
+            guard let cg = renderPage(page, source: srcBounds, layout: pageLayout,
                                       seal: seal, strokes: strokes.filter { $0.pageIndex == i },
                                       aging: aging) else { continue }
 
             // 关键：位图是 (pageSize * renderScale) 像素，必须按 pageSize 输出，
             // 否则 PDFPage(image:) 会按 1px = 1pt 解释，页面被放大 renderScale 倍。
-            guard let newPage = makePage(from: cg, pointSize: layout.pageSize) else { continue }
+            guard let newPage = makePage(from: cg, pointSize: pageLayout.pageSize) else { continue }
             out.insert(newPage, at: i)
             progress?(i + 1, document.pageCount)
         }

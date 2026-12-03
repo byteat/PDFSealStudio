@@ -1,9 +1,9 @@
-# PDFSealStudio
+# PDF盖章（PDFSeal）
 
 macOS 原生应用（Apple 芯片），用于 **PDF 电子盖章**和**PDF 做旧（扫描效果）**。
 纯 Swift 实现，SwiftUI + PDFKit + Core Graphics + Core Image，不依赖第三方库。
 
-- 最低系统：macOS 13（项目以 Xcode 27.2 构建；CI 使用 GitHub `xcode-27` arm64 runner，预装 Xcode 27 工具链）
+- 最低系统：macOS 27（项目以 Xcode 27.2 构建；CI 使用 GitHub `xcode-27` arm64 runner，预装 Xcode 27 工具链）
 - 架构：arm64（Apple 芯片）
 - 签名：无（CI 产出未签名 DMG，首次打开需「右键 → 打开」绕过 Gatekeeper）
 
@@ -58,7 +58,7 @@ xcodebuild -project PDFSealStudio.xcodeproj -scheme PDFSealStudio \
 ## 已知约束
 
 - **无 Apple Developer 账号**：CI 不签名、不公证。如需分发给他人，需补 Developer ID 证书 + 应用专用密码，把 workflow 改成签名+公证流程。
-- **Xcode 27.2**：本地构建需 macOS Tahoe 26.6+。CI 的 `xcode-27` runner 预装 Xcode 27 系列，但实际小版本会随镜像浮动（已观察到 27.0 / 27.1，目录名形如 `Xcode_27.0.0.app`）。workflow 会自动选取已安装的最高 27.x 版本并在日志打印实际版本。本项目只用到 SwiftUI / PDFKit / CoreImage 的稳定 API，27.x 各小版本构建结果无差异；已在 runner 上实测 **BUILD SUCCEEDED** 并产出未签名 DMG。27.2 有个已知问题：macOS SDK 会误报 27.1 为有效 deployment target，本工程显式写 `MACOSX_DEPLOYMENT_TARGET = 13.0` 规避。
+- **Xcode 27.2**：本地构建需 macOS Tahoe 26.6+。CI 的 `xcode-27` runner 预装 Xcode 27 系列，但实际小版本会随镜像浮动（已观察到 27.0 / 27.1，目录名形如 `Xcode_27.0.0.app`）。workflow 会自动选取已安装的最高 27.x 版本并在日志打印实际版本。本项目只用到 SwiftUI / PDFKit / CoreImage 的稳定 API，27.x 各小版本构建结果无差异；已在 runner 上实测 **BUILD SUCCEEDED** 并产出未签名 DMG。27.2 有个已知问题：macOS SDK 会误报 27.1 为有效 deployment target，本工程显式写 `MACOSX_DEPLOYMENT_TARGET = 27.0` 规避。
 - **骑缝章**：规范依据是行业惯例（跨页连续、首尾有章迹、距边 0.5–1cm、超长文档分多组），不是强制国标；`每组页数` 可调，默认 10。
 
 ## 参考

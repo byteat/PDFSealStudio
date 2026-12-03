@@ -33,6 +33,16 @@ enum PageSizePreset: String, CaseIterable, Identifiable {
         case .matchSource: return "保持原尺寸"
         }
     }
+
+    /// 缩略图角标用的短标签
+    var shortLabel: String {
+        switch self {
+        case .a4: return "A4"
+        case .a3: return "A3"
+        case .letter: return "LTR"
+        case .matchSource: return "原"
+        }
+    }
     /// 目标页面尺寸（pt）；nil 表示逐页保持源尺寸
     var points: (CGFloat, CGFloat)? {
         switch self {
@@ -51,11 +61,23 @@ struct SealConfig {
     init(scope: PageScope = .all) { self.scope = scope }
     var scope: PageScope = .all
     var basePosition = CGPoint(x: 0.5, y: 0.5)   // 归一化，PDF 坐标（左下原点）
-    var widthRatio: CGFloat = 0.18               // 章宽 / 页宽
+    /// 章在纸上的实际直径（毫米）。与版面大小无关，换 A4/A3 都是同一个物理尺寸。
+    /// 真实公章直径常见 40 / 42 mm。
+    var sealDiameterMM: CGFloat = 40
     var customPages: [Int] = []                  // 1-based
     var bindingEdge: BindingEdge = .right
-    var seamPagesPerStamp: Int = 10              // 骑缝章每组装订页数
+    /// 骑缝章每组页数的范围。每枚完整章在这个范围内各自随机取一个值，
+    /// 因此不同章覆盖的页数不完全相同，更接近手工折页。
+    var seamPagesRangeLower: Int = 8
+    var seamPagesRangeUpper: Int = 12
     var seamRowCount: Int = 1                    // 多组骑缝章的纵向排数
+
+    /// 规范化后的范围（保证 2 ≤ lower ≤ upper ≤ 上限）
+    var seamPagesRange: ClosedRange<Int> {
+        let lo = max(2, min(seamPagesRangeLower, seamPagesRangeUpper))
+        let hi = min(100, max(seamPagesRangeLower, seamPagesRangeUpper))
+        return lo...max(lo, hi)
+    }
 
     // 轻微随机变化幅度
     var jitterPosition: CGFloat = 4              // pt

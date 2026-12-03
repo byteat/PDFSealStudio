@@ -44,22 +44,35 @@ enum SealRenderer {
         return Variation(angle: angle, alpha: alpha, hueShift: hue, saturation: sat, wearMask: wear)
     }
 
-    /// 生成磨损遮罩：稀疏的半透明斑点，模拟印泥不均 / 章纹深浅
+    /// 生成磨损遮罩：透明底 + 稀疏的不透明斑点。
+    ///
+    /// 这张图会被 `destinationOut` 使用，而 destinationOut 按**遮罩的 alpha** 擦除：
+    /// 遮罩 alpha 为 1 的地方擦掉目标，为 0 的地方保留。
+    /// 因此底必须是全透明（alpha 0），只有想擦掉的斑点才画上不透明像素。
+    /// 早期版本把底填成不透明白，结果整枚章被擦成空白。
     private static func makeWearMask(size: CGSize, strength: CGFloat, rng: inout RNG) -> CGImage? {
         let w = max(1, Int(size.width))
         let h = max(1, Int(size.height))
-        let cs = CGColorSpaceCreateDeviceGray()
+        let cs = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
-                                  bytesPerRow: 0, space: cs, bitmapInfo: 0) else { return nil }
-        ctx.setFillColor(gray: 1, alpha: 1)
-        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        // 随机擦除一些小点（越擦越透）
-        let count = Int(CGFloat(w * h) * 0.0006 * strength * 10)
-        ctx.setFillColor(gray: 0, alpha: 0.35 * strength)
-        for _ in 0..<max(1, count) {
+                                  bytesPerRow: 0, space: cs,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+
+        // 全透明底：不擦任何东西
+        ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
+
+        // 只画需要擦掉的斑点，面积占比随 strength 增长，但有上限
+        let area = CGFloat(w * h)
+        let coverage = min(0.35, 0.10 * strength)   // 最多擦掉 35% 的章面
+        let spotArea = CGFloat.pi * pow(CGFloat(1.6), 2)
+        let count = max(1, Int(area * coverage / spotArea))
+
+        ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.85))
+        for _ in 0..<count {
             let x = CGFloat(rng.next(0...Double(w)))
             let y = CGFloat(rng.next(0...Double(h)))
-            let r = CGFloat(rng.next(0.5...3.0))
+            let r = CGFloat(rng.next(0.6...2.4))
             ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
         }
         return ctx.makeImage()

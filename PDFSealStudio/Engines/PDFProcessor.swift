@@ -16,11 +16,155 @@ enum PDFProcessor {
         var pageIndex: Int
         var rect: CGRect          // 目标页坐标（左下原点，pt）
         var variation: SealRenderer.Variation
+        /// 只画出这块区域内的部分。骑缝章用它限定「本页实际能盖到的那一条」，
+        /// 为 nil 时按整页裁切（普通整章）。
+        var clip: CGRect?
+    }
+
+    /// 单页的输出版面与内容摆放。
+    /// 版面尺寸与渲染倍率是两件事：版面决定 PDF 页的 pt 尺寸，
+    /// 倍率只决定栅格化精度，不改变输出页尺寸。
+    struct PageLayout {
+        /// 输出页尺寸（pt）
+        var pageSize: CGSize
+        /// 源页内容在输出页中的绘制矩形（已按等比缩放并居中）
+        var contentRect: CGRect
+        /// 栅格化倍率
+        var renderScale: CGFloat
+    }
+
+    /// 毫米 → 点。PDF 用 72 pt = 1 英寸，1 英寸 = 25.4 mm。
+    static let pointsPerMillimeter: CGFloat = 72.0 / 25.4
+
+    /// 依据版面预设与源页尺寸，算出输出页尺寸与内容矩形。
+    /// 等比缩放后居中留白；不裁切，避免丢内容。
+    static func layout(sourceSize: CGSize, target: CGSize?) -> PageLayout {
+        guard let target, target.width > 0, target.height > 0,
+              sourceSize.width > 0, sourceSize.height > 0 else {
+            return PageLayout(pageSize: sourceSize,
+                              contentRect: CGRect(origin: .zero, size: sourceSize),
+                              renderScale: 2)
+        }
+        let scale = min(target.width / sourceSize.width, target.height / sourceSize.height)
+        let content = CGSize(width: sourceSize.width * scale, height: sourceSize.height * scale)
+        let origin = CGPoint(x: (target.width - content.width) / 2,
+                             y: (target.height - content.height) / 2)
+        return PageLayout(pageSize: target,
+                          contentRect: CGRect(origin: origin, size: content),
+                          renderScale: 2)
+    }
+
+    /// 骑缝章切片方案：一次算好、后续复用。
+    ///
+    /// 设计要点：
+    /// - **每一枚完整的章固定一个随机 seed**，章与章之间不同；
+    /// - 每枚章覆盖的页数在 `pagesRange` 内各自随机取值，不再固定；
+    /// - 某枚章的切片宽度只由它自己的 seed 与页数推导，因此：
+    ///   · 同一枚章重算多少次都不变 → 跨页能拼回完整圆；
+    ///   · 不同枚章 seed 与页数都不同 → 章与章之间的节奏不一样。
+    struct SeamPlan: Equatable {
+        /// 每组页数的取值范围
+        var pagesRange: ClosedRange<Int>
+        /// 每枚章实际覆盖的页数（下标=第几枚章）
+        var stampPageCounts: [Int]
+        /// 每枚章在文档中的起始页（下标=第几枚章）
+        var stampStartPages: [Int]
+        /// 装订边
+        var bindingEdge: BindingEdge
+        /// 章直径（毫米）
+        var diameterMM: CGFloat
+        /// 每枚章的随机种子
+        var stampSeeds: [UInt64]
+
+        /// 章宽（pt）
+        var stampWidth: CGFloat { diameterMM * pointsPerMillimeter }
+
+        /// 章的总枚数
+        var stampCount: Int { stampSeeds.count }
+
+        /// 第 index 枚章覆盖的页数
+        func pageCount(stamp index: Int) -> Int {
+            stampPageCounts.indices.contains(index) ? stampPageCounts[index] : max(2, pagesRange.lowerBound)
+        }
+
+        /// 第 index 枚章的起始页
+        func startPage(stamp index: Int) -> Int {
+            stampStartPages.indices.contains(index) ? stampStartPages[index] : 0
+        }
+
+        /// 某页属于第几枚章；不属于任何章时返回 nil
+        func stampIndex(forPage page: Int) -> Int? {
+            for i in 0..<stampCount {
+                let start = startPage(stamp: i)
+                if page >= start && page < start + pageCount(stamp: i) { return i }
+            }
+            return nil
+        }
+
+        /// 第 index 枚章各页的切片宽度（pt），由该章自己的 seed 推导，总和等于章宽。
+        func sliceWidths(stamp index: Int) -> [CGFloat] {
+            let pages = max(1, pageCount(stamp: index))
+            let seed = stampSeeds.indices.contains(index) ? stampSeeds[index] : 0x9E3779B97F4A7C15
+            var rng = SealRenderer.RNG(seed: seed == 0 ? 0x9E3779B97F4A7C15 : seed)
+            let weights = PDFProcessor.sliceWeights(count: pages, rng: &rng)
+            return weights.map { $0 * stampWidth }
+        }
+    }
+
+    /// 生成骑缝章切片方案。只在导入印章、页数变化、改页数范围时调用。
+    static func makeSeamPlan(pageCount: Int, config: SealConfig) -> SeamPlan {
+        let total = max(pageCount, 1)
+        let range = config.seamPagesRange
+
+        // 以 config.seed 为基底派生：同一次生成内各章不同，整份方案可复现
+        var baseRng = SealRenderer.RNG(seed: config.seed)
+
+        var counts: [Int] = []
+        var starts: [Int] = []
+        var seeds: [UInt64] = []
+
+        var page = 0
+        while page < total {
+            let remaining = total - page
+
+            // 剩余页数不足以再开一枚章时，并入上一枚，不再产生「只有 1–2 页的畸形章」
+            if remaining < max(2, range.lowerBound), !counts.isEmpty {
+                counts[counts.count - 1] += remaining
+                break
+            }
+
+            // 每枚章在该范围内随机取一个页数；并保证取完之后还能继续分（或正好取完）
+            let span = range.upperBound - range.lowerBound
+            let picked = range.lowerBound + (span > 0
+                ? Int(baseRng.next() % UInt64(span + 1))
+                : 0)
+            let actual = min(max(2, picked), remaining)
+
+            starts.append(page)
+            counts.append(actual)
+
+            var v = baseRng.next()
+            if v == 0 { v = 0x9E3779B97F4A7C15 }
+            seeds.append(v)
+
+            page += actual
+        }
+
+        return SeamPlan(pagesRange: range,
+                        stampPageCounts: counts,
+                        stampStartPages: starts,
+                        bindingEdge: config.bindingEdge,
+                        diameterMM: config.sealDiameterMM,
+                        stampSeeds: seeds)
     }
 
     // MARK: - 规划盖章位置
 
-    static func planStrokes(config: SealConfig, pageSizes: [(CGFloat, CGFloat)]) -> [Stroke] {
+    /// 规划盖章位置。
+    /// - Parameter seamPlan: 骑缝章切片方案。为 nil 时临时生成一份（仅用于不关心稳定性的场合）。
+    ///   预览与导出都必须传入同一份方案，否则切片宽度会变、跨页拼不回整圆。
+    static func planStrokes(config: SealConfig, pageSizes: [(CGFloat, CGFloat)],
+                            seamPlan: SeamPlan? = nil) -> [Stroke] {
         guard !pageSizes.isEmpty else { return [] }
         var rng = SealRenderer.RNG(seed: config.seed)
         switch config.scope {
@@ -33,141 +177,302 @@ enum PDFProcessor {
                 .filter { $0 >= 1 && $0 <= pageSizes.count }
                 .map { makeStroke($0 - 1, pageSizes[$0 - 1], config, &rng) }
         case .seam:
-            return planSeam(config, pageSizes, &rng)
+            let plan = seamPlan ?? makeSeamPlan(pageCount: pageSizes.count, config: config)
+            return planSeam(config, pageSizes, plan)
         }
     }
 
     private static func makeStroke(_ page: Int, _ size: (CGFloat, CGFloat),
                                    _ config: SealConfig, _ rng: inout SealRenderer.RNG) -> Stroke {
         let (w, h) = size
-        let stampW = w * config.widthRatio
+        // 章宽取绝对毫米换算出的点值，不随页面宽度变化
+        let stampW = config.sealDiameterMM * pointsPerMillimeter
         let cx = w * config.basePosition.x + rng.next(-Double(config.jitterPosition)...Double(config.jitterPosition))
         let cy = h * config.basePosition.y + rng.next(-Double(config.jitterPosition)...Double(config.jitterPosition))
         let rect = CGRect(x: cx - stampW / 2, y: cy - stampW / 2, width: stampW, height: stampW)
         return Stroke(pageIndex: page, rect: rect,
-                      variation: SealRenderer.makeVariation(config: config, rng: &rng, targetSize: rect.size))
+                      variation: SealRenderer.makeVariation(config: config, rng: &rng, targetSize: rect.size),
+                      clip: nil)
     }
 
-    /// 骑缝章：一枚章按页数切成多条，沿装订边跨页分布。
-    /// 超过 seamPagesPerStamp（默认 10）页自动分多组，组间纵向错开。
-    /// 首尾页额外补一枚完整小章的痕迹，保证首尾都有章迹。
+    /// 骑缝章：一枚章按组内页数横向切成 N 条，沿装订边跨页分布。
+    ///
+    /// 每页的绘制方式：
+    /// - 章整体按「本页所属的那一条」水平平移到装订边上，让该条正好落在纸内；
+    /// - 同时用 `clip` 限定只画本页那一条的矩形，页外部分不绘制。
+    ///
+    /// 这样跨页拼接后，整枚章才是连续的；单看一页只露出自己那一条，
+    /// 不会被裁成越来越大的残片。
+    ///
+    /// 每枚章覆盖的页数由 SeamPlan 在页数范围内随机决定，多枚章沿装订边依次排布。
     private static func planSeam(_ config: SealConfig, _ pageSizes: [(CGFloat, CGFloat)],
-                                 _ rng: inout SealRenderer.RNG) -> [Stroke] {
+                                 _ plan: SeamPlan) -> [Stroke] {
         let n = pageSizes.count
         guard n > 0 else { return [] }
-        let groupSize = max(2, config.seamPagesPerStamp)
-        let rows = max(1, config.seamRowCount)
-        let groups = (n + groupSize - 1) / groupSize
+        let stampW = config.sealDiameterMM * pointsPerMillimeter
+        let groups = max(1, plan.stampCount)
         var out: [Stroke] = []
 
+        // 多组骑缝章的排布：
+        // - 横向：所有组都贴装订边，因此相邻两枚章横向重叠（真实骑缝章如此）；
+        // - 纵向：以 basePosition.y 为第一组章的中心，之后每组向下错开一个章高。
+        //
+        // 页高容纳不下的组，以极小间距叠在装订边上（相对偏移 0.9 个章高位置），
+        // 而不是跳到页面中间——骑缝章必须始终在页边。
+        let firstH = pageSizes[0].1
+        let verticalPitch = stampW * 1.02          // 略大于章高，留一道缝
+        // 一页纵向能排下多少枚（向下从 baseY 起算）
+        let startY = firstH * config.basePosition.y
+        let roomBelow = max(0, startY - stampW / 2 - stampW * 0.01)
+        let capacity = 1 + Int(roomBelow / verticalPitch)
+
         for g in 0..<groups {
-            let start = g * groupSize
-            let end = min(n - 1, start + groupSize - 1)
+            // 每枚章覆盖的页数由方案决定（在范围内随机取过），不再固定
+            let start = plan.startPage(stamp: g)
+            let declared = plan.pageCount(stamp: g)
+            guard start < n else { continue }
+            let end = min(n - 1, start + max(2, declared) - 1)
             let pages = end - start + 1
-            let rowOffset = CGFloat(g % rows) / CGFloat(rows)
+            guard pages > 0 else { continue }
+
+            // 切片宽度由「这一枚章自己的 seed 与页数」推导：
+            // 同一枚章重算多少次都得到同一组宽度，因此能拼回完整圆；
+            // 不同枚章 seed 与页数都不同，宽窄节奏因此各不相同。
+            let frozen = plan.sliceWidths(stamp: g)
+            // 必须正好为 pages 段：方案与当前页数可能不一致
+            // （例如方案按 10 页生成，之后又载入了别的文档）。
+            // 少于 pages 时用均值补齐，多则截断，否则后续 edges[local+1] 会越界崩溃。
+            var widths = Array(frozen.prefix(pages))
+            if widths.count < pages {
+                let fallback = widths.isEmpty
+                    ? stampW / CGFloat(pages)
+                    : widths.reduce(0, +) / CGFloat(widths.count)
+                widths.append(contentsOf: Array(repeating: fallback, count: pages - widths.count))
+            }
+
+            // 归一化到当前章宽（容忍用户中途改动直径）
+            let totalWidth = widths.reduce(0, +)
+            if totalWidth > 0, abs(totalWidth - stampW) > 0.01 {
+                let k = stampW / totalWidth
+                widths = widths.map { $0 * k }
+            }
+
+            var edges: [CGFloat] = [0]
+            var acc: CGFloat = 0
+            for wLocal in widths {
+                acc += wLocal
+                edges.append(acc)
+            }
+            // 浮点误差兜底，保证最后一段正好落在章宽上
+            edges[edges.count - 1] = stampW
+
+            // 纵向位置：前 capacity 组按章高依次下排；超出的组叠回上方，
+            // 用 0.9 章高的小偏移错开，保证始终在页边附近且不完全重合。
+            let centerY: CGFloat
+            if g < capacity {
+                centerY = startY - CGFloat(g) * verticalPitch
+            } else {
+                let extra = g - capacity
+                centerY = startY - CGFloat(extra % max(1, capacity)) * verticalPitch
+                    + stampW * 0.9 * CGFloat(extra / max(1, capacity) + 1) * 0.15
+            }
+
+            // 骑缝章不做任何抖动：
+            // 它是「一枚章跨页切开后拼回原样」，位置抖会让各页接缝错位、
+            // 角度抖会让切条旋转后拼不回整圆，两者都破坏拼接。
+            // 因此位置与角度强制为 0，只保留颜色/磨损这类不影响几何的变化。
+            var seamConfig = config
+            seamConfig.jitterPosition = 0
+            seamConfig.jitterAngle = 0
+            // 颜色/磨损也用这一枚章自己的 seed，与切片宽度同源，保证整体稳定
+            let stampSeed = plan.stampSeeds.indices.contains(g) ? plan.stampSeeds[g] : config.seed
+            var groupRng = SealRenderer.RNG(seed: stampSeed == 0 ? 1 : stampSeed)
+            let groupVariation = SealRenderer.makeVariation(config: seamConfig, rng: &groupRng,
+                                                            targetSize: CGSize(width: stampW, height: stampW))
+
             for page in start...end {
                 let (w, h) = pageSizes[page]
-                let stampW = w * config.widthRatio
-                let sliceW = stampW / CGFloat(pages)   // 每页只显示一条
-                let inset = w * 0.01                   // 距页边 1%
-                let x = config.bindingEdge == .right ? w - inset - sliceW / 2 : inset + sliceW / 2
-                let y = h * (0.5 + 0.18 * rowOffset) - stampW / 2
-                      + rng.next(-Double(config.jitterPosition)...Double(config.jitterPosition))
-                let rect = CGRect(x: x, y: y, width: sliceW, height: stampW)
-                out.append(Stroke(pageIndex: page, rect: rect,
-                                  variation: SealRenderer.makeVariation(config: config, rng: &rng,
-                                                                        targetSize: rect.size)))
+                let local = page - start
+                // 骑缝章直接贴页边，不留内边距
+                let inset: CGFloat = 0
+
+                // 本页那一条的宽度（不均匀）
+                let sliceW = edges[local + 1] - edges[local]
+
+                // 骑缝章始终贴住装订边，不随 basePosition.x 移动：
+                // 骑缝章的定义就是「盖在装订边上跨页」，一旦离开边缘就不成立。
+                let edgeX = config.bindingEdge == .right ? w - inset : inset
+                // 本页那一条在纸上的矩形
+                let sliceLeft = config.bindingEdge == .right
+                    ? edgeX - sliceW
+                    : edgeX
+                // 纵向位置按组排布；不同页高不一致时以本页为准做夹紧
+                let rawY = centerY - stampW / 2
+                let y = min(max(rawY, inset), max(inset, h - stampW - inset))
+
+                // 章整体位置：让本页那一条落到 sliceLeft 上
+                // 右侧装订：第 local 条在整章内从右往左数
+                // 整枚章的位置：让 edges[local]..edges[local+1] 这一段正好落在 sliceLeft
+                // 右侧装订时章从右往左铺，因此用「剩余宽度」对齐
+                // 目标：让印章内部 edges[local]..edges[local+1] 这一段正好落在 sliceLeft..sliceLeft+sliceW
+                // 右侧装订：本页那一条贴着装订边，章的右端随 local 增大而右移
+                //   章左端 = 装订边 - edges[local+1]
+                // 左侧装订：章左端 = 装订边 - edges[local]
+                let fullLeft: CGFloat
+                if config.bindingEdge == .right {
+                    fullLeft = sliceLeft + sliceW - edges[local + 1]
+                } else {
+                    fullLeft = sliceLeft - edges[local]
+                }
+
+                let strokeRect = CGRect(x: fullLeft, y: y, width: stampW, height: stampW)
+                let clipRect = CGRect(x: sliceLeft, y: y, width: sliceW, height: stampW)
+
+                out.append(Stroke(pageIndex: page,
+                                  rect: strokeRect,
+                                  variation: groupVariation,
+                                  clip: clipRect))
             }
         }
-        // 骑缝章的"切片"是把一整枚章横向切分：上面的 sliceW 是显示宽度，
-        // 但章图本身应整枚绘制并按页偏移裁切。这里用 offset 变体表达：
-        // 每条绘制整枚章，但把章移到装订边外侧，使本页正好露出对应竖条。
-        out = out.enumerated().map { idx, s in
-            var r = s
-            let groupStart = (s.pageIndex / groupSize) * groupSize
-            let pages = min(groupSize, n - groupStart)
-            let local = s.pageIndex - groupStart
-            let (w, _) = pageSizes[s.pageIndex]
-            let stampW = w * config.widthRatio
-            // 整枚章宽，横向平移使第 local/pages 条落在装订边
-            let fullW = stampW
-            let pageSlice = stampW / CGFloat(pages)
-            let left = config.bindingEdge == .right
-                ? w - w * 0.01 - pageSlice * CGFloat(local + 1)
-                : w * 0.01 - pageSlice * CGFloat(pages - local)
-            r.rect = CGRect(x: left, y: s.rect.minY, width: fullW, height: stampW)
-            return r
-        }
-        // 首尾页各补一枚小章迹
-        for idx in [0, n - 1] {
-            let (w, _) = pageSizes[idx]
-            out.append(Stroke(pageIndex: idx,
-                              rect: CGRect(x: w * 0.5, y: pageSizes[idx].1 * 0.12,
-                                           width: w * config.widthRatio * 0.3,
-                                           height: w * config.widthRatio * 0.3),
-                              variation: SealRenderer.makeVariation(config: config, rng: &rng,
-                                                                    targetSize: CGSize(width: w * config.widthRatio * 0.3,
-                                                                                       height: w * config.widthRatio * 0.3))))
-        }
+
         return out
+    }
+
+    /// 生成一组归一化权重，总和为 1，但各值不相等。
+    ///
+    /// 为什么不用均分：真实骑缝章是手工折页后盖的，各页被切到的宽度
+    /// 本来就有大有小。均分会让成品显得像机器切片。
+    ///
+    /// 做法：在均值上乘一个对称的小扰动，再一次性归一化。
+    /// 不用「夹紧后再归一化」，那样会反复放大偏差，出现一页占掉 99% 的情况。
+    ///
+    /// 扰动幅度取 ±0.18（单页为均值的 0.82–1.18 倍）：
+    /// 太大会出现极窄的一条，视觉上就不像圆弧段而像一根细条，
+    /// 也就是「个别切片看起来不是正圆」。真实手工骑缝章的宽窄差异也不会这么极端。
+    /// - Parameter spread: 扰动幅度
+    private static func sliceWeights(count: Int, rng: inout SealRenderer.RNG,
+                                     spread: CGFloat = 0.18) -> [CGFloat] {
+        guard count > 1 else { return [1] }
+        var raw: [CGFloat] = []
+        raw.reserveCapacity(count)
+        for _ in 0..<count {
+            // rng.next 返回 [lo, hi] 区间内的值，这里取 [-spread, +spread]
+            let jitter = rng.next(-Double(spread)...Double(spread))
+            raw.append(1 + jitter)
+        }
+        let sum = raw.reduce(0, +)
+        guard sum > 0 else { return Array(repeating: 1 / CGFloat(count), count: count) }
+        return raw.map { $0 / sum }
     }
 
     // MARK: - 执行
 
     /// 处理整份文档，返回新 PDF 数据。
+    /// - Parameter pagePresets: 每页的版面预设，下标对应页序号；缺失项按保持原尺寸处理。
     static func process(document: PDFDocument, seal: CGImage, sealConfig: SealConfig,
-                        aging: AgingConfig, pageSize: PageSizePreset,
+                        aging: AgingConfig, pagePresets: [PageSizePreset],
+                        seamPlan: SeamPlan? = nil,
                         progress: ((Int, Int) -> Void)? = nil) -> Data? {
+        let sourceSizes: [(CGFloat, CGFloat)] = (0..<document.pageCount).compactMap { i in
+            guard let p = document.page(at: i) else { return nil }
+            let b = p.bounds(for: .mediaBox)
+            return (b.width, b.height)
+        }
+
+        // 每页的目标版面
+        let targets: [CGSize] = sourceSizes.enumerated().map { idx, src in
+            let preset = pagePresets.indices.contains(idx) ? pagePresets[idx] : .matchSource
+            if let pts = preset.points {
+                return CGSize(width: pts.0, height: pts.1)
+            }
+            return CGSize(width: src.0, height: src.1)
+        }
+
+        // 盖章位置按「最终版面」规划，章宽用绝对毫米值，与版面无关
         let strokes = planStrokes(config: sealConfig,
-                                  pageSizes: (0..<document.pageCount).compactMap { i in
-                                    guard let p = document.page(at: i) else { return nil }
-                                    let b = p.bounds(for: .mediaBox)
-                                    return (b.width, b.height)
-                                  })
+                                  pageSizes: targets.map { ($0.width, $0.height) },
+                                  seamPlan: seamPlan)
+
         let out = PDFDocument()
         for i in 0..<document.pageCount {
             guard let page = document.page(at: i) else { continue }
             let srcBounds = page.bounds(for: .mediaBox)
-            let target: CGSize
-            if let pts = pageSize.points {
-                let s = min(pts.0 / srcBounds.width, pts.1 / srcBounds.height)
-                target = CGSize(width: srcBounds.width * s, height: srcBounds.height * s)
-            } else {
-                target = CGSize(width: srcBounds.width, height: srcBounds.height)
-            }
-            guard let cg = renderPage(page, source: srcBounds, target: target,
+            let pageLayout = PDFProcessor.layout(sourceSize: srcBounds.size,
+                                                 target: targets.indices.contains(i) ? targets[i] : nil)
+
+            guard let cg = renderPage(page, source: srcBounds, layout: pageLayout,
                                       seal: seal, strokes: strokes.filter { $0.pageIndex == i },
-                                      aging: aging, scale: aging.scale) else { continue }
-            guard let newPage = PDFPage(image: NSBitmapImageRep(cgImage: cg).nsImage) else { continue }
+                                      aging: aging) else { continue }
+
+            // 关键：位图是 (pageSize * renderScale) 像素，必须按 pageSize 输出，
+            // 否则 PDFPage(image:) 会按 1px = 1pt 解释，页面被放大 renderScale 倍。
+            guard let newPage = makePage(from: cg, pointSize: pageLayout.pageSize) else { continue }
             out.insert(newPage, at: i)
             progress?(i + 1, document.pageCount)
         }
         return out.dataRepresentation()
     }
 
+    /// 把位图按指定点尺寸装进 PDF 页，而不是让 PDFKit 按像素数当点用。
+    private static func makePage(from image: CGImage, pointSize: CGSize) -> PDFPage? {
+        let pixelSize = CGSize(width: image.width, height: image.height)
+        guard pixelSize.width > 0, pixelSize.height > 0 else { return nil }
+        let nsImage = NSImage(size: pointSize)
+        nsImage.addRepresentation(NSBitmapImageRep(cgImage: image))
+        // NSImage 的 size 就是逻辑点尺寸，PDFKit 会据此生成对应大小的页面
+        return PDFPage(image: nsImage)
+    }
+
     /// 单页合成：原页 → 章 → 做旧
-    private static func renderPage(_ page: PDFPage, source: CGRect, target: CGSize,
-                                   seal: CGImage, strokes: [Stroke],
-                                   aging: AgingConfig, scale: CGFloat) -> CGImage? {
-        let w = Int(target.width * scale), h = Int(target.height * scale)
+    /// 位图按 layout.pageSize * renderScale 开，源内容画进 contentRect，
+    /// 章按绝对毫米尺寸画，与版面大小无关。
+    private static func renderPage(_ page: PDFPage, source: CGRect,
+                                   layout: PageLayout, seal: CGImage, strokes: [Stroke],
+                                   aging: AgingConfig) -> CGImage? {
+        let scale = layout.renderScale
+        let w = Int((layout.pageSize.width * scale).rounded())
+        let h = Int((layout.pageSize.height * scale).rounded())
+        guard w > 0, h > 0 else { return nil }
         let cs = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
                                   bytesPerRow: 0, space: cs,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
+        // 白底铺满整个输出页（放大后多出的留白也是白的）
         ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        ctx.scaleBy(x: scale * (target.width / source.width),
-                    y: scale * (target.height / source.height))
-        ctx.translateBy(x: -source.origin.x, y: -source.origin.y)
 
-        // 1) 原页
+        // 之后一律用 pt 作图，最后靠这一句缩放到位图像素
+        ctx.scaleBy(x: scale, y: scale)
+
+        // 1) 原页：画进 contentRect（等比缩放居中），并扣掉源页原点偏移
+        ctx.saveGState()
+        ctx.clip(to: layout.contentRect)
+        ctx.translateBy(x: layout.contentRect.minX, y: layout.contentRect.minY)
+        let sx = layout.contentRect.width / max(source.width, 1e-6)
+        let sy = layout.contentRect.height / max(source.height, 1e-6)
+        ctx.scaleBy(x: sx, y: sy)
+        ctx.translateBy(x: -source.origin.x, y: -source.origin.y)
         page.draw(with: .mediaBox, to: ctx)
+        ctx.restoreGState()
 
         // 2) 章
+        // 裁切到页面内：骑缝章的整枚章会跨页摆放，页外部分不应被画出来。
+        // 这决定了骑缝章在装订边上只露出「实际能盖到的那一条」。
+        ctx.saveGState()
+        ctx.clip(to: CGRect(origin: .zero, size: layout.pageSize))
         for s in strokes {
-            SealRenderer.draw(seal: seal, in: ctx, rect: s.rect, variation: s.variation)
+            if let clip = s.clip {
+                // 骑缝章：只画本页应盖到的那一条
+                ctx.saveGState()
+                ctx.clip(to: clip)
+                SealRenderer.draw(seal: seal, in: ctx, rect: s.rect, variation: s.variation)
+                ctx.restoreGState()
+            } else {
+                SealRenderer.draw(seal: seal, in: ctx, rect: s.rect, variation: s.variation)
+            }
         }
+        ctx.restoreGState()
         guard var image = ctx.makeImage() else { return nil }
 
         // 3) 做旧（作用在合成后的整页，章会一起被处理）

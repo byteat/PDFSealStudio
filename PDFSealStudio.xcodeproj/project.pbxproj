@@ -7,22 +7,44 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A1000001000000000000001 /* PDFSealStudioApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000001 /* PDFSealStudioApp.swift */; };
-		A1000002000000000000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000002000000000000001 /* ContentView.swift */; };
 		A1000003000000000000001 /* SealConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000003000000000000001 /* SealConfig.swift */; };
 		A1000004000000000000001 /* SealRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000004000000000000001 /* SealRenderer.swift */; };
 		A1000005000000000000001 /* PDFProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000005000000000000001 /* PDFProcessor.swift */; };
 		A1000006000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000006000000000000001 /* Assets.xcassets */; };
+		A1000000700000000000000 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000700000000000000 /* DesignSystem.swift */; };
+		A1000000800000000000000 /* StudioModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000800000000000000 /* StudioModel.swift */; };
+		A1000000900000000000000 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000900000000000000 /* InspectorView.swift */; };
+		A1000001000000000000000 /* PreviewCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000 /* PreviewCanvas.swift */; };
+		A1000001100000000000000 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001100000000000000 /* AppDelegate.swift */; };
+		A1000001200000000000000 /* MainWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001200000000000000 /* MainWindowController.swift */; };
+		A1000001300000000000000 /* MainMenuBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001300000000000000 /* MainMenuBuilder.swift */; };
+		A1000001400000000000000 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001400000000000000 /* main.swift */; };
+		A1000001500000000000000 /* HostingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001500000000000000 /* HostingController.swift */; };
+		A1000001600000000000000 /* SeedInfoButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001600000000000000 /* SeedInfoButton.swift */; };
+		A1000001700000000000000 /* LayoutBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001700000000000000 /* LayoutBar.swift */; };
+		A1000001800000000000000 /* ThumbnailStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001800000000000000 /* ThumbnailStrip.swift */; };
+		A1000001900000000000000 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001900000000000000 /* SettingsStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		A2000001000000000000001 /* PDFSealStudioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFSealStudioApp.swift; sourceTree = "<group>"; };
-		A2000002000000000000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A2000003000000000000001 /* SealConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models/SealConfig.swift; sourceTree = "<group>"; };
 		A2000004000000000000001 /* SealRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engines/SealRenderer.swift; sourceTree = "<group>"; };
 		A2000005000000000000001 /* PDFProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engines/PDFProcessor.swift; sourceTree = "<group>"; };
 		A2000006000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2000009000000000000001 /* PDFSealStudio.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PDFSealStudio.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000000700000000000000 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Design/DesignSystem.swift; sourceTree = "<group>"; };
+		A2000000800000000000000 /* StudioModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models/StudioModel.swift; sourceTree = "<group>"; };
+		A2000000900000000000000 /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/InspectorView.swift; sourceTree = "<group>"; };
+		A2000001000000000000000 /* PreviewCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/PreviewCanvas.swift; sourceTree = "<group>"; };
+		A2000001100000000000000 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/AppDelegate.swift; sourceTree = "<group>"; };
+		A2000001200000000000000 /* MainWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/MainWindowController.swift; sourceTree = "<group>"; };
+		A2000001300000000000000 /* MainMenuBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/MainMenuBuilder.swift; sourceTree = "<group>"; };
+		A2000001400000000000000 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/main.swift; sourceTree = "<group>"; };
+		A2000001500000000000000 /* HostingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/HostingController.swift; sourceTree = "<group>"; };
+		A2000001600000000000000 /* SeedInfoButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/SeedInfoButton.swift; sourceTree = "<group>"; };
+		A2000001700000000000000 /* LayoutBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/LayoutBar.swift; sourceTree = "<group>"; };
+		A2000001800000000000000 /* ThumbnailStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/ThumbnailStrip.swift; sourceTree = "<group>"; };
+		A2000001900000000000000 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models/SettingsStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -47,12 +69,23 @@
 		A4000001000000000000001 /* PDFSealStudio */ = {
 			isa = PBXGroup;
 			children = (
-				A2000001000000000000001 /* PDFSealStudioApp.swift */,
-				A2000002000000000000001 /* ContentView.swift */,
 				A2000003000000000000001 /* SealConfig.swift */,
 				A2000004000000000000001 /* SealRenderer.swift */,
 				A2000005000000000000001 /* PDFProcessor.swift */,
 				A2000006000000000000001 /* Assets.xcassets */,
+				A2000001900000000000000 /* SettingsStore.swift */,
+				A2000001800000000000000 /* ThumbnailStrip.swift */,
+				A2000001700000000000000 /* LayoutBar.swift */,
+				A2000001600000000000000 /* SeedInfoButton.swift */,
+				A2000001500000000000000 /* HostingController.swift */,
+				A2000001400000000000000 /* main.swift */,
+				A2000001300000000000000 /* MainMenuBuilder.swift */,
+				A2000001200000000000000 /* MainWindowController.swift */,
+				A2000001100000000000000 /* AppDelegate.swift */,
+				A2000001000000000000000 /* PreviewCanvas.swift */,
+				A2000000900000000000000 /* InspectorView.swift */,
+				A2000000800000000000000 /* StudioModel.swift */,
+				A2000000700000000000000 /* DesignSystem.swift */,
 			);
 			path = PDFSealStudio;
 			sourceTree = "<group>";
@@ -134,11 +167,22 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A1000001000000000000001 /* PDFSealStudioApp.swift in Sources */,
-				A1000002000000000000001 /* ContentView.swift in Sources */,
 				A1000003000000000000001 /* SealConfig.swift in Sources */,
 				A1000004000000000000001 /* SealRenderer.swift in Sources */,
 				A1000005000000000000001 /* PDFProcessor.swift in Sources */,
+				A1000001900000000000000 /* SettingsStore.swift in Sources */,
+				A1000001800000000000000 /* ThumbnailStrip.swift in Sources */,
+				A1000001700000000000000 /* LayoutBar.swift in Sources */,
+				A1000001600000000000000 /* SeedInfoButton.swift in Sources */,
+				A1000001500000000000000 /* HostingController.swift in Sources */,
+				A1000001400000000000000 /* main.swift in Sources */,
+				A1000001300000000000000 /* MainMenuBuilder.swift in Sources */,
+				A1000001200000000000000 /* MainWindowController.swift in Sources */,
+				A1000001100000000000000 /* AppDelegate.swift in Sources */,
+				A1000001000000000000000 /* PreviewCanvas.swift in Sources */,
+				A1000000900000000000000 /* InspectorView.swift in Sources */,
+				A1000000800000000000000 /* StudioModel.swift in Sources */,
+				A1000000700000000000000 /* DesignSystem.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -161,7 +205,7 @@
 					"$(inherited)",
 				);
 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -180,7 +224,7 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
 				ONLY_ACTIVE_ARCH = NO;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemod;
@@ -197,14 +241,14 @@
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PDFSealStudio/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.byteat.PDFSealStudio;
+				PRODUCT_BUNDLE_IDENTIFIER = com.byteat.PDFSeal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -220,14 +264,14 @@
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PDFSealStudio/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.byteat.PDFSealStudio;
+				PRODUCT_BUNDLE_IDENTIFIER = com.byteat.PDFSeal;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;

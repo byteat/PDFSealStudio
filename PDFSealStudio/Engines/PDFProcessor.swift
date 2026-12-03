@@ -69,12 +69,17 @@ enum PDFProcessor {
         var stampPageCounts: [Int]
         /// 每枚章在文档中的起始页（下标=第几枚章）
         var stampStartPages: [Int]
+        /// 每枚章的随机种子
+        var stampSeeds: [UInt64]
+        /// 相邻两枚章在交界处重叠的页数（下标=第 i 枚与第 i+1 枚之间）
+        ///
+        /// 真实骑缝章：一只手按不住一叠纸时，会在接缝处再盖一枚，
+        /// 于是相邻两章在交界的那几页上同时留下切片。
+        var overlapPageCounts: [Int]
         /// 装订边
         var bindingEdge: BindingEdge
         /// 章直径（毫米）
         var diameterMM: CGFloat
-        /// 每枚章的随机种子
-        var stampSeeds: [UInt64]
 
         /// 章宽（pt）
         var stampWidth: CGFloat { diameterMM * pointsPerMillimeter }
@@ -92,13 +97,46 @@ enum PDFProcessor {
             stampStartPages.indices.contains(index) ? stampStartPages[index] : 0
         }
 
-        /// 某页属于第几枚章；不属于任何章时返回 nil
+        /// 某页属于第几枚章；不属于任何章时返回 nil。
+        /// 重叠页会同时属于两枚章，此处返回前者，渲染请用 `stampIndices(forPage:)`。
         func stampIndex(forPage page: Int) -> Int? {
+            stampIndices(forPage: page).first
+        }
+
+        /// 某页涉及的所有章（重叠页会返回两个）。
+        ///
+        /// 一枚章实际占用的页区间是 [startPage, startPage + pageCount)，
+        /// 但在与下一枚章的重叠区里，下一枚章会提前开始，
+        /// 因此同一页可能同时挂着两枚章的切片。
+        func stampIndices(forPage page: Int) -> [Int] {
+            var result: [Int] = []
             for i in 0..<stampCount {
-                let start = startPage(stamp: i)
-                if page >= start && page < start + pageCount(stamp: i) { return i }
+                if let range = pageRange(stamp: i), range.contains(page) {
+                    result.append(i)
+                }
             }
-            return nil
+            return result
+        }
+
+        /// 第 index 枚章实际占用的页区间。
+        ///
+        /// 与上一枚章的重叠：本枚章提前 `overlap[i-1]` 页开始出现；
+        /// 与下一枚章的重叠：本枚章结束时不会多占，因为下一枚章会提前开始。
+        /// 渲染与判定必须用同一套区间，否则会出现「判定说两章共存、实际只画了一条」。
+        func pageRange(stamp index: Int) -> ClosedRange<Int>? {
+            guard stampPageCounts.indices.contains(index) else { return nil }
+            let own = max(1, pageCount(stamp: index))
+            let overlapWithPrev = index > 0 && overlapPageCounts.indices.contains(index - 1)
+                ? overlapPageCounts[index - 1] : 0
+            let start = max(0, startPage(stamp: index) - overlapWithPrev)
+            let end = start + own - 1
+            return start...end
+        }
+
+        /// 第 index 枚章因与下一枚章重叠而提前出现的起始页
+        func overlapStartPage(stamp index: Int) -> Int? {
+            guard overlapPageCounts.indices.contains(index), overlapPageCounts[index] > 0 else { return nil }
+            return pageRange(stamp: index + 1)?.lowerBound
         }
 
         /// 第 index 枚章各页的切片宽度（pt），由该章自己的 seed 推导，总和等于章宽。
@@ -147,15 +185,35 @@ enum PDFProcessor {
             if v == 0 { v = 0x9E3779B97F4A7C15 }
             seeds.append(v)
 
+            // 下一页从 actual 之后开始，但相邻两章会在交界处重叠，
+            // 使重叠区里的页同时挂着两枚章的切片。
             page += actual
+        }
+
+        // 相邻章的重叠页数：默认取两章中较小页数的 20%–50%，向上取整。
+        // 例：一枚 5 页、下一枚 6 页 → 较小者 5，重叠 1–3 页（ceil(5×0.2)=1，ceil(5×0.5)=3），
+        // 于是 4–7 页可能出现两枚章的切片。
+        var overlaps: [Int] = []
+        if counts.count > 1 {
+            for i in 0..<(counts.count - 1) {
+                let smaller = min(counts[i], counts[i + 1])
+                let ratio = config.seamOverlapRatio
+                let lo = max(1, Int(ceil(Double(smaller) * ratio.lowerBound)))
+                let hi = max(lo, Int(ceil(Double(smaller) * ratio.upperBound)))
+                let spanN = hi - lo
+                let extra = lo + (spanN > 0 ? Int(baseRng.next() % UInt64(spanN + 1)) : 0)
+                // 重叠不能吃掉整枚章：最多留 1 页独占
+                overlaps.append(min(extra, max(0, smaller - 1)))
+            }
         }
 
         return SeamPlan(pagesRange: range,
                         stampPageCounts: counts,
                         stampStartPages: starts,
+                        stampSeeds: seeds,
+                        overlapPageCounts: overlaps,
                         bindingEdge: config.bindingEdge,
-                        diameterMM: config.sealDiameterMM,
-                        stampSeeds: seeds)
+                        diameterMM: config.sealDiameterMM)
     }
 
     // MARK: - 规划盖章位置
@@ -227,11 +285,15 @@ enum PDFProcessor {
         let capacity = 1 + Int(roomBelow / verticalPitch)
 
         for g in 0..<groups {
-            // 每枚章覆盖的页数由方案决定（在范围内随机取过），不再固定
-            let start = plan.startPage(stamp: g)
-            let declared = plan.pageCount(stamp: g)
+            // 每枚章覆盖的页数由方案决定（在范围内随机取过），不再固定。
+            // 与上一枚章重叠的页会挂在两枚章上，因此本枚章从 overlap 之前就开始出现。
+            let declared = max(2, plan.pageCount(stamp: g))
+            let overlapWithPrev = g > 0 && plan.overlapPageCounts.indices.contains(g - 1)
+                ? plan.overlapPageCounts[g - 1] : 0
+            let start = max(0, plan.startPage(stamp: g) - overlapWithPrev)
             guard start < n else { continue }
-            let end = min(n - 1, start + max(2, declared) - 1)
+            // 本枚章占 declared 页；起始页已提前，所以尾部会与下一枚章重叠
+            let end = min(n - 1, start + declared - 1)
             let pages = end - start + 1
             guard pages > 0 else { continue }
 

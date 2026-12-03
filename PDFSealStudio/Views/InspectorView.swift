@@ -17,7 +17,6 @@ struct InspectorView: View {
                 placementCard
                 variationCard
                 agingCard
-                settingsCard
                 }
                 .disabled(model.busy)
                 .opacity(model.busy ? 0.55 : 1)
@@ -175,6 +174,44 @@ struct InspectorView: View {
                     .onChange(of: model.sealConfig.seamPagesRangeUpper) { _ in
                         model.rebuildSeamPlan()
                     }
+
+                    // 相邻两枚章重叠占比：决定交界处有几页同时出现两枚章的切片
+                    VStack(alignment: .leading, spacing: DS.Space.xs) {
+                        HStack(spacing: DS.Space.xs) {
+                            Text("相邻章重叠")
+                                .font(DS.Typography.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            Text(String(format: "%.0f%% – %.0f%%",
+                                        model.sealConfig.seamOverlapRatio.lowerBound * 100,
+                                        model.sealConfig.seamOverlapRatio.upperBound * 100))
+                                .font(DS.Typography.numeric)
+                        }
+                        HStack(spacing: DS.Space.s) {
+                            stepperBox(title: "下限",
+                                       value: Int((model.sealConfig.seamOverlapRatioLower * 100).rounded()),
+                                       canDecrement: model.sealConfig.seamOverlapRatioLower > 0,
+                                       onMinus: { model.sealConfig.seamOverlapRatioLower = max(0, model.sealConfig.seamOverlapRatioLower - 0.05) },
+                                       onPlus: { model.sealConfig.seamOverlapRatioLower = min(model.sealConfig.seamOverlapRatioUpper, model.sealConfig.seamOverlapRatioLower + 0.05) })
+                            stepperBox(title: "上限",
+                                       value: Int((model.sealConfig.seamOverlapRatioUpper * 100).rounded()),
+                                       canDecrement: model.sealConfig.seamOverlapRatioUpper > model.sealConfig.seamOverlapRatioLower,
+                                       onMinus: { model.sealConfig.seamOverlapRatioUpper = max(model.sealConfig.seamOverlapRatioLower, model.sealConfig.seamOverlapRatioUpper - 0.05) },
+                                       onPlus: { model.sealConfig.seamOverlapRatioUpper = min(0.9, model.sealConfig.seamOverlapRatioUpper + 0.05) })
+                        }
+                        Text("按两章中较小页数取比例、向上取整；重叠区里的页会同时有两枚章的切片。")
+                            .font(DS.Typography.caption)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .disabled(model.busy)
+                    .onChange(of: model.sealConfig.seamOverlapRatioLower) { _ in
+                        model.rebuildSeamPlan()
+                    }
+                    .onChange(of: model.sealConfig.seamOverlapRatioUpper) { _ in
+                        model.rebuildSeamPlan()
+                    }
+
                     if model.pageCount > 0 {
                         HStack(spacing: DS.Space.xs) {
                             Text(seamSummary)
@@ -413,37 +450,6 @@ struct InspectorView: View {
         }
     }
 
-    // MARK: - 设置保存
-
-    private var settingsCard: some View {
-        PanelCard(title: "设置", systemImage: "tray.and.arrow.down") {
-            HStack(spacing: DS.Space.s) {
-                Button {
-                    model.saveSettings()
-                    model.show(.success, "设置已保存")
-                } label: {
-                    Label("保存设置", systemImage: "square.and.arrow.down")
-                        .font(DS.Typography.caption)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button(role: .destructive) {
-                    model.resetSettingsToDefault()
-                } label: {
-                    Label("重置设置", systemImage: "arrow.counterclockwise")
-                        .font(DS.Typography.caption)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
-            Text("关闭窗口时自动保存，下次打开沿用上次的设置。")
-                .font(DS.Typography.caption)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
     // MARK: - 做旧
 
     private var agingCard: some View {
@@ -578,6 +584,10 @@ struct InspectorView: View {
         guard let plan = model.seamPlan else {
             let r = model.sealConfig.seamPagesRange
             return "\(n) 页，每组 \(r.lowerBound)–\(r.upperBound) 页"
+        }
+        let coexist = (0..<n).filter { plan.stampIndices(forPage: $0).count >= 2 }.count
+        if coexist > 0 {
+            return "\(n) 页分 \(plan.stampCount) 枚章，其中 \(coexist) 页同时有两枚章切片"
         }
         return "\(n) 页将分成 \(plan.stampCount) 枚章"
     }

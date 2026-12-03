@@ -72,6 +72,8 @@ enum SettingsStore {
             "seamPagesRangeLower": c.seamPagesRangeLower,
             "seamPagesRangeUpper": c.seamPagesRangeUpper,
             "seamRowCount": c.seamRowCount,
+            "seamOverlapRatioLower": c.seamOverlapRatioLower,
+            "seamOverlapRatioUpper": c.seamOverlapRatioUpper,
             "jitterPosition": Double(c.jitterPosition),
             "jitterAngle": Double(c.jitterAngle),
             "jitterAlpha": Double(c.jitterAlpha),
@@ -93,6 +95,8 @@ enum SettingsStore {
         if let v = d["seamPagesRangeLower"] as? Int { c.seamPagesRangeLower = v }
         if let v = d["seamPagesRangeUpper"] as? Int { c.seamPagesRangeUpper = v }
         if let v = d["seamRowCount"] as? Int { c.seamRowCount = v }
+        if let v = d["seamOverlapRatioLower"] as? Double { c.seamOverlapRatioLower = v }
+        if let v = d["seamOverlapRatioUpper"] as? Double { c.seamOverlapRatioUpper = v }
         if let v = d["jitterPosition"] as? Double { c.jitterPosition = CGFloat(v) }
         if let v = d["jitterAngle"] as? Double { c.jitterAngle = CGFloat(v) }
         if let v = d["jitterAlpha"] as? Double { c.jitterAlpha = CGFloat(v) }

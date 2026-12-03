@@ -149,7 +149,9 @@ final class StudioModel: ObservableObject {
         let sourceURL = documentURL
         let sourceName = documentName
 
-        Task.detached(priority: .userInitiated) { [weak self] in
+        // 显式捕获弱引用到局部常量，避免在并发闭包里重复引用捕获变量 self
+        let weakSelf = self
+        Task.detached(priority: .userInitiated) {
             // 后台单独打开一份 PDFDocument，不与主线程上的预览共用同一个实例：
             // 预览画布在主线程读取 doc.page(at:) 生成缩略图，若后台同时绘制同一实例，
             // 会形成跨线程访问。这里按 URL 重开一份，读完即释放。
@@ -169,24 +171,24 @@ final class StudioModel: ObservableObject {
                     pageSize: size,
                     progress: { done, all in
                         Task { @MainActor in
-                            guard let self else { return }
-                            self.progress = all > 0 ? Double(done) / Double(all) : 0
-                            self.progressText = "处理第 \(done) / \(all) 页"
+                            guard let model = weakSelf else { return }
+                            model.progress = all > 0 ? Double(done) / Double(all) : 0
+                            model.progressText = "处理第 \(done) / \(all) 页"
                         }
                     }
                 )
             } ?? nil
 
             await MainActor.run {
-                guard let self else { return }
-                self.busy = false
-                self.progress = 0
-                self.progressText = ""
+                guard let model = weakSelf else { return }
+                model.busy = false
+                model.progress = 0
+                model.progressText = ""
                 guard let data else {
-                    self.show(.failure, "处理失败")
+                    model.show(.failure, "处理失败")
                     return
                 }
-                self.save(data, sourceName: sourceName, pageCount: total)
+                model.save(data, sourceName: sourceName, pageCount: total)
             }
         }
     }

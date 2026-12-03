@@ -122,7 +122,19 @@ enum PDFProcessor {
             let start = g * groupSize
             let end = min(n - 1, start + groupSize - 1)
             let pages = end - start + 1
-            let sliceW = stampW / CGFloat(pages)
+
+            // 真实骑缝章：每页露出的宽度并不相等（装订时各页错位大小不同）。
+            // 这里按权重分配整枚章宽：权重随机但有界，总和归一化到 1，
+            // 因此跨页拼起来仍是完整的一枚章，只是各页宽窄不一。
+            let weights = sliceWeights(count: pages, rng: &rng)
+            // 各页切片的累计边界（0...stampW）。权重和为 1，必须乘以章宽才是 pt。
+            var edges: [CGFloat] = [0]
+            var acc: CGFloat = 0
+            for wt in weights {
+                acc += wt * stampW
+                edges.append(acc)
+            }
+            edges[edges.count - 1] = stampW
 
             // 第几列、该列第几个
             let column = g / perColumn
@@ -144,10 +156,13 @@ enum PDFProcessor {
                 let inset = w * 0.01
                 let jitter = groupJitter
 
+                // 本页那一条的宽度（不均匀）
+                let sliceW = edges[local + 1] - edges[local]
+
                 // 装订边内侧的起点（纸内一侧），叠层时再往里让一点
                 let baseEdgeX = config.bindingEdge == .right ? w - inset : inset
                 let edgeX = config.bindingEdge == .right ? baseEdgeX - inward : baseEdgeX + inward
-                // 本页那一条在纸上的矩形：宽度就是 sliceW
+                // 本页那一条在纸上的矩形
                 let sliceLeft = config.bindingEdge == .right
                     ? edgeX - sliceW
                     : edgeX
@@ -157,13 +172,13 @@ enum PDFProcessor {
 
                 // 章整体位置：让本页那一条落到 sliceLeft 上
                 // 右侧装订：第 local 条在整章内从右往左数
+                // 整枚章的位置：让 edges[local]..edges[local+1] 这一段正好落在 sliceLeft
+                // 右侧装订时章从右往左铺，因此用「剩余宽度」对齐
                 let fullLeft: CGFloat
                 if config.bindingEdge == .right {
-                    // 整章右边缘对齐装订边，向左平移 local 条
-                    fullLeft = sliceLeft - CGFloat(pages - 1 - local) * sliceW
+                    fullLeft = sliceLeft - (stampW - edges[local + 1])
                 } else {
-                    // 左侧装订：整章左边缘对齐装订边，向右平移
-                    fullLeft = sliceLeft - CGFloat(local) * sliceW
+                    fullLeft = sliceLeft - edges[local]
                 }
 
                 let strokeRect = CGRect(x: fullLeft, y: y, width: stampW, height: stampW)
@@ -189,6 +204,29 @@ enum PDFProcessor {
                               clip: nil))
         }
         return out
+    }
+
+    /// 生成一组归一化权重，总和为 1，但各值不相等。
+    ///
+    /// 为什么不用均分：真实骑缝章是手工折页后盖的，各页被切到的宽度
+    /// 本来就有大有小。均分会让成品显得像机器切片。
+    ///
+    /// 做法：在均值上乘一个对称的小扰动，再一次性归一化。
+    /// 不用「夹紧后再归一化」，那样会反复放大偏差，出现一页占掉 99% 的情况。
+    /// - Parameter spread: 扰动幅度，0.35 表示单页宽度在均值的 0.65–1.35 倍之间
+    private static func sliceWeights(count: Int, rng: inout SealRenderer.RNG,
+                                     spread: CGFloat = 0.35) -> [CGFloat] {
+        guard count > 1 else { return [1] }
+        var raw: [CGFloat] = []
+        raw.reserveCapacity(count)
+        for _ in 0..<count {
+            // rng.next 返回 [lo, hi] 区间内的值，这里取 [-spread, +spread]
+            let jitter = rng.next(-Double(spread)...Double(spread))
+            raw.append(max(0.05, 1 + jitter))
+        }
+        let sum = raw.reduce(0, +)
+        guard sum > 0 else { return Array(repeating: 1 / CGFloat(count), count: count) }
+        return raw.map { $0 / sum }
     }
 
     // MARK: - 执行

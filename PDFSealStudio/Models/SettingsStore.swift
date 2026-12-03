@@ -116,6 +116,7 @@ enum SettingsStore {
             "desaturate": Double(a.desaturate),
             "scale": Double(a.scale),
             "jpegQuality": Double(a.jpegQuality),
+            "texture": Double(a.texture),
         ]
     }
 
@@ -129,6 +130,8 @@ enum SettingsStore {
         if let v = d["desaturate"] as? Double { a.desaturate = CGFloat(v) }
         if let v = d["scale"] as? Double { a.scale = CGFloat(v) }
         if let v = d["jpegQuality"] as? Double { a.jpegQuality = CGFloat(v) }
+        // 旧配置没有 texture 字段，缺省时保留默认值
+        if let v = d["texture"] as? Double { a.texture = CGFloat(v) }
         return a
     }
 }

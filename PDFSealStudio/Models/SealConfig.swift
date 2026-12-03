@@ -105,7 +105,7 @@ struct SealConfig {
 struct AgingConfig {
     var enabled = false
     var sepia: CGFloat = 0.35          // 泛黄 0...1
-    var noise: CGFloat = 0.12          // 扫描噪点 0...1
+    var noise: CGFloat = 0.25          // 扫描噪点 0...1（默认值经实测标定）
     var blur: CGFloat = 0.6            // 失焦（pt）
     var vignette: CGFloat = 0.25       // 边缘暗角 0...1
     var desaturate: CGFloat = 0.15     // 去饱和 0...1

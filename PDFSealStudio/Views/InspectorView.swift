@@ -291,6 +291,10 @@ struct InspectorView: View {
                     Text("随机种子")
                         .font(DS.Typography.caption)
                         .foregroundStyle(.secondary)
+
+                    // 感叹号信息说明：悬停或点击都能看到完整规则
+                    SeedInfoButton()
+
                     Spacer()
                     Text(model.sealConfig.seed == 0 ? "每次随机" : "可复现")
                         .font(DS.Typography.caption)
@@ -300,6 +304,7 @@ struct InspectorView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(DS.Typography.numeric)
                     .controlSize(.small)
+                    .help("取值 0 到 18446744073709551615")
             }
 
             Button {

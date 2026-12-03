@@ -111,4 +111,6 @@ struct AgingConfig {
     var desaturate: CGFloat = 0.15     // 去饱和 0...1
     var scale: CGFloat = 2.0           // 栅格化倍率，越高越清晰
     var jpegQuality: CGFloat = 0.82    // 模拟 JPEG 压缩损失
+    /// 纸张纹理强度 0...1：低频斑驳，模拟纸张纤维起伏
+    var texture: CGFloat = 0.30
 }

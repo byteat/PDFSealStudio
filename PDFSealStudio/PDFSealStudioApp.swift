@@ -25,6 +25,19 @@ struct PDFSealStudioApp: App {
                     NotificationCenter.default.post(name: .exportRequested, object: nil)
                 }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
+
+                Button("选择印章…") {
+                    NotificationCenter.default.post(name: .openSealRequested, object: nil)
+                }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+            }
+
+            // HIG：工具栏里的每一动作都必须在菜单栏可找到
+            CommandGroup(after: .sidebar) {
+                Button("显示/隐藏参数面板") {
+                    NotificationCenter.default.post(name: .toggleInspectorRequested, object: nil)
+                }
+                .keyboardShortcut("0", modifiers: [.command, .option])
             }
         }
     }

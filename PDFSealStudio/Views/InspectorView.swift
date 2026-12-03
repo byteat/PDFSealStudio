@@ -58,6 +58,8 @@ struct InspectorView: View {
                 .strokeBorder(DS.hairline.opacity(0.55), lineWidth: 0.5)
         )
         .help("重新选择印章图片")
+        .accessibilityLabel(Text(model.hasSeal ? "重新选择印章图片" : "选择印章图片"))
+        .accessibilityValue(Text(model.sealURL?.lastPathComponent ?? "未选择"))
     }
 
     private var sealThumbnail: some View {
@@ -108,7 +110,9 @@ struct InspectorView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(model.animate(DS.Motion.standard) == nil
+                            ? .opacity
+                            : .opacity.combined(with: .move(edge: .top)))
             }
 
             if model.sealConfig.scope == .seam {
@@ -144,7 +148,9 @@ struct InspectorView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(model.animate(DS.Motion.standard) == nil
+                            ? .opacity
+                            : .opacity.combined(with: .move(edge: .top)))
             }
         }
         .dsAnimation(DS.Motion.standard, value: model.sealConfig.scope)
@@ -211,7 +217,7 @@ struct InspectorView: View {
 
     private func presetButton(_ title: String, _ point: CGPoint) -> some View {
         Button(title) {
-            withAnimation(DS.Motion.gentle) {
+            withAnimation(model.animate(DS.Motion.gentle)) {
                 model.sealConfig.basePosition = point
             }
         }
@@ -294,7 +300,7 @@ struct InspectorView: View {
             }
 
             Button {
-                withAnimation(DS.Motion.quick) { model.resetSealAppearance() }
+                withAnimation(model.animate(DS.Motion.quick)) { model.resetSealAppearance() }
             } label: {
                 Label("恢复默认", systemImage: "arrow.counterclockwise")
                     .font(DS.Typography.caption)
@@ -308,7 +314,7 @@ struct InspectorView: View {
     // MARK: - 做旧
 
     private var agingCard: some View {
-        PanelCard(title: "扫描做旧", systemImage: "photo.film") {
+        PanelCard(title: "扫描做旧", systemImage: "photo.on.rectangle") {
             Toggle(isOn: $model.aging.enabled) {
                 Text("启用做旧")
                     .font(.system(size: 12, weight: .medium))
@@ -350,7 +356,7 @@ struct InspectorView: View {
                     )
 
                     Button {
-                        withAnimation(DS.Motion.quick) { model.resetAging() }
+                        withAnimation(model.animate(DS.Motion.quick)) { model.resetAging() }
                     } label: {
                         Label("恢复默认", systemImage: "arrow.counterclockwise")
                             .font(DS.Typography.caption)
@@ -359,7 +365,9 @@ struct InspectorView: View {
                     .foregroundStyle(.secondary)
                     .controlSize(.small)
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(model.animate(DS.Motion.standard) == nil
+                            ? .opacity
+                            : .opacity.combined(with: .move(edge: .top)))
             } else {
                 Text("做旧作用于盖章合成后的整页，章会一起呈现扫描质感。")
                     .font(DS.Typography.caption)

@@ -89,9 +89,10 @@ struct SectionHeader: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
-            Text(title.uppercased())
+            // 中文没有大小写，uppercased 无效果；kerning 会给汉字加不自然字距。
+            // 层级改由字号与颜色承担。
+            Text(title)
                 .font(DS.Typography.sectionTitle)
-                .kerning(0.6)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
@@ -163,5 +164,47 @@ struct PanelCard<Content: View>: View {
             RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous)
                 .strokeBorder(DS.hairline.opacity(0.55), lineWidth: 0.5)
         )
+    }
+}
+
+// MARK: - 动效可用性
+//
+// accessibility：Reduce Motion 生效时应减少位移与重复动画，
+// 用淡入淡出替代 x/y/z 位移过渡。
+// 根视图注入一次，子视图用 @Environment(\.motionCapability) 读取。
+
+/// 视图可读取的动效能力。reduce 为 true 表示系统要求减弱动态。
+struct MotionCapability {
+    let reduce: Bool
+
+    /// 允许则返回该动画，否则 nil（withAnimation 传 nil 即为无动画）
+    func animation(_ preferred: Animation) -> Animation? {
+        reduce ? nil : preferred
+    }
+}
+
+private struct MotionCapabilityKey: EnvironmentKey {
+    static let defaultValue = MotionCapability(reduce: false)
+}
+
+extension EnvironmentValues {
+    var motionCapability: MotionCapability {
+        get { self[MotionCapabilityKey.self] }
+        set { self[MotionCapabilityKey.self] = newValue }
+    }
+}
+
+/// 挂在根视图上，把系统设置注入环境。
+struct MotionCapabilityReader: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.environment(\.motionCapability, MotionCapability(reduce: reduceMotion))
+    }
+}
+
+extension View {
+    func readMotionCapability() -> some View {
+        modifier(MotionCapabilityReader())
     }
 }

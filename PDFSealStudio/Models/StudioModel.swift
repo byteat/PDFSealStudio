@@ -133,10 +133,9 @@ final class StudioModel: ObservableObject {
 
     func process() {
         guard let nsSeal = sealImage,
-              let seal = nsSeal.cgImage(forProposedRect: nil, context: nil, hints: nil)
+              let seal = nsSeal.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let sourceURL = documentURL
         else { return }
-        // 只取页数用于进度与命名；真正的绘制在后台用新打开的实例完成
-        guard let doc = document else { return }
 
         busy = true
         progress = 0
@@ -145,39 +144,48 @@ final class StudioModel: ObservableObject {
         let config = sealConfig
         let agingConfig = aging
         let size = pageSize
-        let total = doc.pageCount
-        let sourceURL = documentURL
         let sourceName = documentName
 
-        // 显式捕获弱引用到局部常量，避免在并发闭包里重复引用捕获变量 self
-        let weakSelf = self
+        // 显式持有弱引用，避免在并发闭包里重复捕获 self
+        let weakSelf: StudioModel? = self
+
         Task.detached(priority: .userInitiated) {
-            // 后台单独打开一份 PDFDocument，不与主线程上的预览共用同一个实例：
-            // 预览画布在主线程读取 doc.page(at:) 生成缩略图，若后台同时绘制同一实例，
-            // 会形成跨线程访问。这里按 URL 重开一份，读完即释放。
-            let workDocument: PDFDocument?
-            if let sourceURL {
-                workDocument = PDFDocument(url: sourceURL)
-            } else {
-                workDocument = nil
+            // 后台自建一份文档实例，不与主线程预览共用：
+            // PDFKit 的 PDFDocument / PDFPage 无线程安全保证，
+            // 预览画布在主线程读 page(at:) / thumbnail(of:for:)，
+            // 后台同时读同一实例属于未定义行为。
+            guard let workDocument = PDFDocument(url: sourceURL) else {
+                await MainActor.run {
+                    guard let model = weakSelf else { return }
+                    model.busy = false
+                    model.progress = 0
+                    model.progressText = ""
+                    model.show(.failure, "无法读取该 PDF")
+                }
+                return
             }
 
-            let data = workDocument.map {
-                PDFProcessor.process(
-                    document: $0,
-                    seal: seal,
-                    sealConfig: config,
-                    aging: agingConfig,
-                    pageSize: size,
-                    progress: { done, all in
-                        Task { @MainActor in
-                            guard let model = weakSelf else { return }
-                            model.progress = all > 0 ? Double(done) / Double(all) : 0
-                            model.progressText = "处理第 \(done) / \(all) 页"
-                        }
+            // 进度节流：只保留最新一次，避免每页都堆一个 Task 造成乱序覆盖
+            let gate = ProgressGate()
+
+            let data = PDFProcessor.process(
+                document: workDocument,
+                seal: seal,
+                sealConfig: config,
+                aging: agingConfig,
+                pageSize: size,
+                progress: { done, all in
+                    let ratio = all > 0 ? Double(done) / Double(all) : 0
+                    let text = "处理第 \(done) / \(all) 页"
+                    // 每 8 页或最后一页推送一次
+                    guard gate.shouldEmit(done: done, total: all) else { return }
+                    Task { @MainActor in
+                        guard let model = weakSelf else { return }
+                        model.progress = ratio
+                        model.progressText = text
                     }
-                )
-            } ?? nil
+                }
+            )
 
             await MainActor.run {
                 guard let model = weakSelf else { return }
@@ -188,9 +196,17 @@ final class StudioModel: ObservableObject {
                     model.show(.failure, "处理失败")
                     return
                 }
-                model.save(data, sourceName: sourceName, pageCount: total)
+                model.save(data, sourceName: sourceName, pageCount: workDocument.pageCount)
             }
         }
+    }
+
+    // MARK: - 动效开关
+
+    /// 统一入口：系统要求减弱动态时返回 nil（无动画）。
+    /// ObservableObject 不在 View 内，读不到 Environment，这里读 NSWorkspace 的系统偏好。
+    func animate(_ preferred: Animation) -> Animation? {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : preferred
     }
 
     private func save(_ data: Data, sourceName: String, pageCount: Int) {
@@ -216,13 +232,32 @@ final class StudioModel: ObservableObject {
 
     func show(_ kind: Toast.Kind, _ message: String) {
         let newToast = Toast(kind: kind, message: message)
-        withAnimation(DS.Motion.gentle) { toast = newToast }
+        // 提示条只做淡入；是否加动效由系统「减弱动态效果」决定
+        withAnimation(animate(DS.Motion.gentle)) { toast = newToast }
         // 自动消隐；用 id 判断，避免新提示被旧计时器提前清掉
         let id = newToast.id
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 3_200_000_000)
             guard let self, self.toast?.id == id else { return }
-            withAnimation(DS.Motion.standard) { self.toast = nil }
+            withAnimation(self.animate(DS.Motion.standard)) { self.toast = nil }
         }
+    }
+}
+
+/// 进度推送节流器。只在跨越步进点或到达末页时放行，
+/// 避免逐页回调各自启动异步任务造成进度乱序。
+final class ProgressGate {
+    private var lastEmitted = 0
+    private let step: Int
+
+    init(step: Int = 8) {
+        self.step = max(1, step)
+    }
+
+    func shouldEmit(done: Int, total: Int) -> Bool {
+        if done >= total { return true }
+        guard done - lastEmitted >= step else { return false }
+        lastEmitted = done
+        return true
     }
 }

@@ -20,7 +20,10 @@ struct ContentView: View {
 
                 if showInspector {
                     InspectorView(model: model)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        // 减弱动态时用纯淡入淡出替代横向位移
+                        .transition(model.animate(DS.Motion.standard) == nil
+                                    ? .opacity
+                                    : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
 
@@ -30,7 +33,8 @@ struct ContentView: View {
         .frame(minWidth: 940, minHeight: 640)
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .top) { toastOverlay }
-        .animation(DS.Motion.standard, value: showInspector)
+        .dsAnimation(DS.Motion.standard, value: showInspector)
+        .readMotionCapability()
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -41,7 +45,7 @@ struct ContentView: View {
                 .help("选择印章 PNG")
 
                 Button {
-                    withAnimation(DS.Motion.standard) { showInspector.toggle() }
+                    withAnimation(model.animate(DS.Motion.standard)) { showInspector.toggle() }
                 } label: {
                     Label("参数", systemImage: "sidebar.trailing")
                 }
@@ -61,8 +65,14 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .openPDFRequested)) { _ in
             model.openPDF()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .openSealRequested)) { _ in
+            model.openSeal()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .exportRequested)) { _ in
             if model.canProcess { model.process() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .toggleInspectorRequested)) { _ in
+            withAnimation(model.animate(DS.Motion.standard)) { showInspector.toggle() }
         }
     }
 
@@ -81,7 +91,20 @@ struct ContentView: View {
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    if model.hasDocument {
+                    if model.busy {
+                        HStack(spacing: DS.Space.xs) {
+                            ProgressView(value: model.progress)
+                                .progressViewStyle(.linear)
+                                .frame(width: 96)
+                                .controlSize(.small)
+                                .accessibilityLabel(Text("导出进度"))
+                                .accessibilityValue(Text("\(Int(model.progress * 100)) %"))
+                            Text(model.progressText)
+                                .font(DS.Typography.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    } else if model.hasDocument {
                         Text("\(model.pageCount) 页 · \(pageSizeLabel)")
                             .font(DS.Typography.caption)
                             .foregroundStyle(.secondary)
@@ -139,30 +162,29 @@ struct ContentView: View {
     private var pageStepper: some View {
         HStack(spacing: DS.Space.xs) {
             Button {
-                withAnimation(DS.Motion.quick) {
-                    model.selectedPageIndex = max(0, model.selectedPageIndex - 1)
-                }
+                // 页码切换属高频交互，HIG 建议不对其加动效
+                model.selectedPageIndex = max(0, model.selectedPageIndex - 1)
             } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 10, weight: .semibold))
             }
             .buttonStyle(.borderless)
             .disabled(model.selectedPageIndex <= 0)
+            .accessibilityLabel(Text("上一页"))
 
             Text("\(model.selectedPageIndex + 1) / \(model.pageCount)")
                 .font(DS.Typography.numeric)
                 .frame(minWidth: 52, alignment: .center)
 
             Button {
-                withAnimation(DS.Motion.quick) {
-                    model.selectedPageIndex = min(model.pageCount - 1, model.selectedPageIndex + 1)
-                }
+                model.selectedPageIndex = min(model.pageCount - 1, model.selectedPageIndex + 1)
             } label: {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
             }
             .buttonStyle(.borderless)
             .disabled(model.selectedPageIndex >= model.pageCount - 1)
+            .accessibilityLabel(Text("下一页"))
         }
         .padding(.horizontal, DS.Space.s)
         .padding(.vertical, DS.Space.xs)
@@ -176,21 +198,13 @@ struct ContentView: View {
 
     private var statusBar: some View {
         HStack(spacing: DS.Space.s) {
-            if model.busy {
-                ProgressView(value: model.progress)
-                    .progressViewStyle(.linear)
-                    .frame(width: 120)
-                Text(model.progressText)
-                    .font(DS.Typography.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Image(systemName: statusIcon)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-                Text(statusText)
-                    .font(DS.Typography.caption)
-                    .foregroundStyle(.secondary)
-            }
+            // 底部只放少量、与窗口内容直接相关的信息（HIG：避免在底部放关键信息）
+            Image(systemName: model.busy ? "gearshape.2" : statusIcon)
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+            Text(model.busy ? "正在导出，可在上方查看进度" : statusText)
+                .font(DS.Typography.caption)
+                .foregroundStyle(.secondary)
 
             Spacer(minLength: 0)
 
@@ -245,7 +259,11 @@ struct ContentView: View {
             .overlay(Capsule().strokeBorder(DS.hairline.opacity(0.5), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.14), radius: 10, x: 0, y: 4)
             .padding(.top, DS.Space.l)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(model.animate(DS.Motion.standard) == nil
+                        ? .opacity
+                        : .move(edge: .top).combined(with: .opacity))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isStaticText)
         }
     }
 
@@ -270,5 +288,7 @@ struct ContentView: View {
 
 extension Notification.Name {
     static let openPDFRequested = Notification.Name("PDFSealStudio.openPDFRequested")
+    static let openSealRequested = Notification.Name("PDFSealStudio.openSealRequested")
     static let exportRequested = Notification.Name("PDFSealStudio.exportRequested")
+    static let toggleInspectorRequested = Notification.Name("PDFSealStudio.toggleInspectorRequested")
 }

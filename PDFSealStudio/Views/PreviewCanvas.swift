@@ -22,7 +22,10 @@ struct PreviewCanvas: View {
                 if model.hasDocument {
                     pageStack(in: geo)
                 } else {
-                    EmptyStateView()
+                    EmptyStateView(
+                        onOpenPDF: { model.openPDF() },
+                        onOpenSeal: { model.openSeal() }
+                    )
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -106,22 +109,23 @@ struct PreviewCanvas: View {
                     .scaleEffect(isDragging ? 1.04 : 1.0)
                     .position(center)
                     .gesture(
+                        // 拖拽是高频交互，不加动画（HIG：应用中通常不给高频交互加动效）
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
-                                if !isDragging {
-                                    withAnimation(DS.Motion.quick) { isDragging = true }
-                                }
+                                isDragging = true
                                 dragOffset = value.translation
                             }
                             .onEnded { _ in
                                 commitDrag(pageRect: pageRect, side: side)
-                                withAnimation(DS.Motion.quick) {
-                                    isDragging = false
-                                    dragOffset = .zero
-                                }
+                                isDragging = false
+                                dragOffset = .zero
                             }
                     )
                     .help("拖动调整印章位置")
+                    .accessibilityElement()
+                    .accessibilityLabel(Text("印章预览"))
+                    .accessibilityHint(Text("可拖动调整位置；也可以在右侧参数面板用水平 X、垂直 Y 滑杆或方位预设调整"))
+                    .accessibilityValue(Text("水平 \(Int(model.sealConfig.basePosition.x * 100)) %，垂直 \(Int(model.sealConfig.basePosition.y * 100)) %"))
             }
         }
     }

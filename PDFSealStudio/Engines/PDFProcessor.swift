@@ -157,7 +157,8 @@ enum PDFProcessor {
             for page in start...end {
                 let (w, h) = pageSizes[page]
                 let local = page - start
-                let inset = w * 0.01
+                // 骑缝章直接贴页边，不留内边距
+                let inset: CGFloat = 0
                 let jitter = groupJitter
 
                 // 本页那一条的宽度（不均匀）

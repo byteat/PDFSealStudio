@@ -183,6 +183,16 @@ struct PreviewCanvas: View {
                             .offset(x: clipCanvas.minX - pageRect.minX,
                                     y: clipCanvas.minY - pageRect.minY)
                     }
+                    // 骑缝章只允许纵向拖动：横向固定贴页边
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let ny = 1 - (pageRect.minY + pageRect.height * (1 - model.sealConfig.basePosition.y)
+                                              + value.translation.height - pageRect.minY) / pageRect.height
+                                model.sealConfig.basePosition.y = min(max(ny, 0.05), 0.95)
+                            }
+                    )
+                    .help("上下拖动调整骑缝章纵向位置（横向固定贴页边）")
             )
         }
 

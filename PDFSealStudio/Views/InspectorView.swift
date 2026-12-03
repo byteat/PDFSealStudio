@@ -223,16 +223,31 @@ struct InspectorView: View {
                         .font(DS.Typography.numeric)
                         .foregroundStyle(.primary)
                 }
-                // 二维位置用两个细滑杆，横为 X、纵为 Y
-                LabeledSlider(
-                    title: "水平 X",
-                    value: Binding(
-                        get: { Double(model.sealConfig.basePosition.x) * 100 },
-                        set: { model.sealConfig.basePosition.x = CGFloat($0) / 100 }
-                    ),
-                    range: 0...100,
-                    unit: "%"
-                )
+
+                if model.sealConfig.scope == .seam {
+                    // 骑缝章横坐标固定贴页边，X 无意义，只保留纵向
+                    HStack(spacing: DS.Space.xs) {
+                        Text("水平 X")
+                            .font(DS.Typography.caption)
+                            .foregroundStyle(.tertiary)
+                        Spacer()
+                        Text("贴页边（固定）")
+                            .font(DS.Typography.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .help("骑缝章必须盖在装订边上，横坐标不参与调节")
+                } else {
+                    LabeledSlider(
+                        title: "水平 X",
+                        value: Binding(
+                            get: { Double(model.sealConfig.basePosition.x) * 100 },
+                            set: { model.sealConfig.basePosition.x = CGFloat($0) / 100 }
+                        ),
+                        range: 0...100,
+                        unit: "%"
+                    )
+                }
+
                 LabeledSlider(
                     title: "垂直 Y",
                     value: Binding(
@@ -244,16 +259,24 @@ struct InspectorView: View {
                 )
             }
 
-            HStack(spacing: DS.Space.xs) {
-                presetButton("右下", CGPoint(x: 0.78, y: 0.18))
-                presetButton("左下", CGPoint(x: 0.22, y: 0.18))
-                presetButton("居中", CGPoint(x: 0.5, y: 0.5))
-                presetButton("右上", CGPoint(x: 0.78, y: 0.82))
-            }
+            if model.sealConfig.scope == .seam {
+                Text("骑缝章纵向以该 Y 为第一组中心，多组向下按章高依次排开。")
+                    .font(DS.Typography.caption)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                // 左下原点的坐标系：y 越大越靠上
+                HStack(spacing: DS.Space.xs) {
+                    presetButton("右下", CGPoint(x: 0.78, y: 0.18))
+                    presetButton("左下", CGPoint(x: 0.22, y: 0.18))
+                    presetButton("居中", CGPoint(x: 0.5, y: 0.5))
+                    presetButton("右上", CGPoint(x: 0.78, y: 0.82))
+                }
 
-            Text("也可以直接在预览画布上拖动印章")
-                .font(DS.Typography.caption)
-                .foregroundStyle(.tertiary)
+                Text("也可以直接在预览画布上拖动印章")
+                    .font(DS.Typography.caption)
+                    .foregroundStyle(.tertiary)
+            }
         }
     }
 
@@ -454,8 +477,11 @@ struct InspectorView: View {
     }
 
     private var positionSummary: String {
-        let x = Int(model.sealConfig.basePosition.x * 100)
         let y = Int(model.sealConfig.basePosition.y * 100)
+        if model.sealConfig.scope == .seam {
+            return "贴边 · Y \(y)%"
+        }
+        let x = Int(model.sealConfig.basePosition.x * 100)
         return "X \(x)% · Y \(y)%"
     }
 }

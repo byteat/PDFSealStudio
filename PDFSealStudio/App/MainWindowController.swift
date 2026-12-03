@@ -252,6 +252,17 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
         }
         .store(in: &cancellables)
 
+        // 参数变化后延时落盘（去抖 0.4s），关闭时还会再存一次
+        Publishers.MergeMany(
+            model.$sealConfig.map { _ in () }.eraseToAnyPublisher(),
+            model.$aging.map { _ in () }.eraseToAnyPublisher()
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in
+            self?.model.scheduleSave()
+        }
+        .store(in: &cancellables)
+
         model.$toast
             .compactMap { $0 }
             .receive(on: RunLoop.main)
@@ -380,7 +391,8 @@ final class MainWindowController: NSWindowController, NSToolbarDelegate, NSWindo
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {
-        // 关闭窗口即退出；提示避免在退出过程中再弹
+        // 关闭前把当前设置落盘，下次打开就是上次的样子
+        model.saveSettings()
         toastView?.removeFromSuperview()
         toastView = nil
     }

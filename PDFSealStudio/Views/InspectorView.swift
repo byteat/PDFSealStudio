@@ -17,6 +17,7 @@ struct InspectorView: View {
                 placementCard
                 variationCard
                 agingCard
+                settingsCard
                 }
                 .disabled(model.busy)
                 .opacity(model.busy ? 0.55 : 1)
@@ -140,31 +141,38 @@ struct InspectorView: View {
                         .frame(width: 116)
                         .controlSize(.small)
                     }
-                    // 用受控写法 + 整数步进：
-                    // 直接绑定会因导出期间的刷新打断编辑态，出现「点一下跳两个数」。
-                    Stepper(
-                        onIncrement: {
-                            guard model.sealConfig.seamPagesPerStamp < 50 else { return }
-                            model.sealConfig.seamPagesPerStamp += 1
-                        },
-                        onDecrement: {
-                            guard model.sealConfig.seamPagesPerStamp > 2 else { return }
-                            model.sealConfig.seamPagesPerStamp -= 1
-                        }
-                    ) {
+                    // 每组页数改为范围：每枚章在范围内各自随机取一个页数
+                    VStack(alignment: .leading, spacing: DS.Space.xs) {
                         HStack(spacing: DS.Space.xs) {
-                            Text("每组页数")
+                            Text("每组页数范围")
                                 .font(DS.Typography.caption)
                                 .foregroundStyle(.secondary)
-                            Text("\(model.sealConfig.seamPagesPerStamp)")
+                            Spacer(minLength: 0)
+                            Text("\(rangeLower) – \(rangeUpper)")
                                 .font(DS.Typography.numeric)
-                                .frame(minWidth: 22, alignment: .trailing)
                         }
+                        HStack(spacing: DS.Space.s) {
+                            stepperBox(title: "最少",
+                                       value: rangeLower,
+                                       canDecrement: rangeLower > 2,
+                                       onMinus: { rangeLower -= 1 },
+                                       onPlus: { rangeLower += 1 })
+                            stepperBox(title: "最多",
+                                       value: rangeUpper,
+                                       canDecrement: rangeUpper > 2,
+                                       onMinus: { rangeUpper -= 1 },
+                                       onPlus: { rangeUpper += 1 })
+                        }
+                        Text("每枚章在该范围内随机取一个页数，章与章覆盖的页数不同。")
+                            .font(DS.Typography.caption)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .controlSize(.small)
                     .disabled(model.busy)
-                    .onChange(of: model.sealConfig.seamPagesPerStamp) { _ in
-                        // 每组页数变了，切片方案要按新分组重建
+                    .onChange(of: model.sealConfig.seamPagesRangeLower) { _ in
+                        model.rebuildSeamPlan()
+                    }
+                    .onChange(of: model.sealConfig.seamPagesRangeUpper) { _ in
                         model.rebuildSeamPlan()
                     }
                     if model.pageCount > 0 {
@@ -405,6 +413,37 @@ struct InspectorView: View {
         }
     }
 
+    // MARK: - 设置保存
+
+    private var settingsCard: some View {
+        PanelCard(title: "设置", systemImage: "tray.and.arrow.down") {
+            HStack(spacing: DS.Space.s) {
+                Button {
+                    model.saveSettings()
+                    model.show(.success, "设置已保存")
+                } label: {
+                    Label("保存设置", systemImage: "square.and.arrow.down")
+                        .font(DS.Typography.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button(role: .destructive) {
+                    model.resetSettingsToDefault()
+                } label: {
+                    Label("重置设置", systemImage: "arrow.counterclockwise")
+                        .font(DS.Typography.caption)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            Text("关闭窗口时自动保存，下次打开沿用上次的设置。")
+                .font(DS.Typography.caption)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     // MARK: - 做旧
 
     private var agingCard: some View {
@@ -492,12 +531,55 @@ struct InspectorView: View {
         return "将盖在 \(valid.count) 页：\(valid.map(String.init).joined(separator: "、"))"
     }
 
+    private var rangeLower: Int {
+        get { model.sealConfig.seamPagesRange.lowerBound }
+        nonmutating set {
+            let v = min(max(2, newValue), model.sealConfig.seamPagesRange.upperBound)
+            model.sealConfig.seamPagesRangeLower = v
+        }
+    }
+
+    private var rangeUpper: Int {
+        get { model.sealConfig.seamPagesRange.upperBound }
+        nonmutating set {
+            let v = max(model.sealConfig.seamPagesRange.lowerBound, newValue)
+            model.sealConfig.seamPagesRangeUpper = min(100, v)
+        }
+    }
+
+    /// 单个数值的加减控件
+    private func stepperBox(title: String,
+                            value: Int,
+                            canDecrement: Bool,
+                            onMinus: @escaping () -> Void,
+                            onPlus: @escaping () -> Void) -> some View {
+        HStack(spacing: DS.Space.xxs) {
+            Text(title)
+                .font(DS.Typography.caption)
+                .foregroundStyle(.tertiary)
+            Text("\(value)")
+                .font(DS.Typography.numeric)
+                .frame(minWidth: 20, alignment: .trailing)
+            Stepper("", onIncrement: onPlus, onDecrement: onMinus)
+                .labelsHidden()
+                .controlSize(.mini)
+        }
+        .padding(.horizontal, DS.Space.xs)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                .fill(.quaternary.opacity(0.35))
+        )
+    }
+
     private var seamSummary: String {
         let n = model.pageCount
         guard n > 0 else { return "" }
-        let per = max(2, model.sealConfig.seamPagesPerStamp)
-        let groups = (n + per - 1) / per
-        return "\(n) 页将分成 \(groups) 组，每组 \(per) 页"
+        guard let plan = model.seamPlan else {
+            let r = model.sealConfig.seamPagesRange
+            return "\(n) 页，每组 \(r.lowerBound)–\(r.upperBound) 页"
+        }
+        return "\(n) 页将分成 \(plan.stampCount) 枚章"
     }
 
     private var positionSummary: String {

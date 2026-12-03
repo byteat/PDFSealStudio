@@ -23,8 +23,12 @@ final class StudioModel: ObservableObject {
 
     // MARK: - 参数
 
-    @Published var sealConfig = SealConfig()
-    @Published var aging = AgingConfig()
+    /// 印章参数。启动时从上次保存的设置恢复。
+    @Published var sealConfig = SettingsStore.loadSealConfig() ?? SealConfig()
+    /// 做旧参数。同样从上次保存的设置恢复。
+    @Published var aging = SettingsStore.loadAging() ?? AgingConfig()
+    /// 新版面的默认值，也记住上次选择
+    @Published var defaultPagePreset: PageSizePreset = SettingsStore.loadPagePreset() ?? .a4
 
     /// 骑缝章切片方案。导入印章（或页数变化）时生成一次并冻结，
     /// 之后所有预览与导出都用这一份，否则切片宽度会变、拼不成完整圆。
@@ -39,6 +43,9 @@ final class StudioModel: ObservableObject {
 
     /// 历史最多保留的步数
     private let layoutHistoryLimit = 50
+
+    /// 设置保存的去抖任务
+    private var saveWorkItem: DispatchWorkItem?
 
     // MARK: - 导出状态
 
@@ -149,6 +156,38 @@ final class StudioModel: ObservableObject {
         // 导入印章就把骑缝章切片方案算好并冻结，之后预览/导出复用同一份
         rebuildSeamPlan()
         show(.info, "已选择印章")
+    }
+
+    // MARK: - 设置保存
+
+    /// 保存当前设置到本地。关闭窗口前调用；参数变更时也会自动调用。
+    func saveSettings() {
+        SettingsStore.saveSealConfig(sealConfig)
+        SettingsStore.saveAging(aging)
+        SettingsStore.savePagePreset(defaultPagePreset)
+    }
+
+    /// 重置为出厂默认：清空本地保存并立即应用默认值。
+    func resetSettingsToDefault() {
+        SettingsStore.resetAll()
+        sealConfig = SealConfig()
+        aging = AgingConfig()
+        defaultPagePreset = .a4
+        seamPlan = nil
+        rebuildSeamPlan()
+        show(.info, "已恢复默认设置")
+    }
+
+    /// 参数变化后延时保存，避免拖动滑杆时每一帧都写盘。
+    func scheduleSave() {
+        saveWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.saveSettings()
+            }
+        }
+        saveWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
     }
 
     // MARK: - 骑缝章切片方案

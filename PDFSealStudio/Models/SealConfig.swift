@@ -66,8 +66,18 @@ struct SealConfig {
     var sealDiameterMM: CGFloat = 40
     var customPages: [Int] = []                  // 1-based
     var bindingEdge: BindingEdge = .right
-    var seamPagesPerStamp: Int = 10              // 骑缝章每组装订页数
+    /// 骑缝章每组页数的范围。每枚完整章在这个范围内各自随机取一个值，
+    /// 因此不同章覆盖的页数不完全相同，更接近手工折页。
+    var seamPagesRangeLower: Int = 8
+    var seamPagesRangeUpper: Int = 12
     var seamRowCount: Int = 1                    // 多组骑缝章的纵向排数
+
+    /// 规范化后的范围（保证 2 ≤ lower ≤ upper ≤ 上限）
+    var seamPagesRange: ClosedRange<Int> {
+        let lo = max(2, min(seamPagesRangeLower, seamPagesRangeUpper))
+        let hi = min(100, max(seamPagesRangeLower, seamPagesRangeUpper))
+        return lo...max(lo, hi)
+    }
 
     // 轻微随机变化幅度
     var jitterPosition: CGFloat = 4              // pt

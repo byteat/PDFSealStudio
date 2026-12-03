@@ -56,54 +56,103 @@ enum PDFProcessor {
 
     /// 骑缝章切片方案：一次算好、后续复用。
     ///
-    /// 设计要点（用户明确要求）：
-    /// - **每一枚完整的章固定一个随机 seed**，章与章之间 seed 不同；
-    /// - 某个章的切片宽度只由它自己的 seed 推导，因此：
-    ///   · 同一枚章无论重算多少次，切片宽度都不变 → 跨页能拼回完整圆；
-    ///   · 不同枚章各自 seed 不同 → 组与组之间的宽窄节奏不一样，不像复制。
-    ///
-    /// 过去的问题是用同一个全局 rng 按顺序抽取，一旦重算顺序或次数变了，
-    /// 每枚章拿到的宽度就全变，无法拼接。
+    /// 设计要点：
+    /// - **每一枚完整的章固定一个随机 seed**，章与章之间不同；
+    /// - 每枚章覆盖的页数在 `pagesRange` 内各自随机取值，不再固定；
+    /// - 某枚章的切片宽度只由它自己的 seed 与页数推导，因此：
+    ///   · 同一枚章重算多少次都不变 → 跨页能拼回完整圆；
+    ///   · 不同枚章 seed 与页数都不同 → 章与章之间的节奏不一样。
     struct SeamPlan: Equatable {
-        /// 每组页数
-        var pagesPerStamp: Int
+        /// 每组页数的取值范围
+        var pagesRange: ClosedRange<Int>
+        /// 每枚章实际覆盖的页数（下标=第几枚章）
+        var stampPageCounts: [Int]
+        /// 每枚章在文档中的起始页（下标=第几枚章）
+        var stampStartPages: [Int]
         /// 装订边
         var bindingEdge: BindingEdge
         /// 章直径（毫米）
         var diameterMM: CGFloat
-        /// 每枚章的随机种子（下标=第几枚章/第几组）
+        /// 每枚章的随机种子
         var stampSeeds: [UInt64]
 
         /// 章宽（pt）
         var stampWidth: CGFloat { diameterMM * pointsPerMillimeter }
 
-        /// 第 g 枚章各页的切片宽度（pt），由该章自己的 seed 推导，总和等于章宽。
-        func sliceWidths(stamp index: Int, pageCountInGroup pages: Int) -> [CGFloat] {
+        /// 章的总枚数
+        var stampCount: Int { stampSeeds.count }
+
+        /// 第 index 枚章覆盖的页数
+        func pageCount(stamp index: Int) -> Int {
+            stampPageCounts.indices.contains(index) ? stampPageCounts[index] : max(2, pagesRange.lowerBound)
+        }
+
+        /// 第 index 枚章的起始页
+        func startPage(stamp index: Int) -> Int {
+            stampStartPages.indices.contains(index) ? stampStartPages[index] : 0
+        }
+
+        /// 某页属于第几枚章；不属于任何章时返回 nil
+        func stampIndex(forPage page: Int) -> Int? {
+            for i in 0..<stampCount {
+                let start = startPage(stamp: i)
+                if page >= start && page < start + pageCount(stamp: i) { return i }
+            }
+            return nil
+        }
+
+        /// 第 index 枚章各页的切片宽度（pt），由该章自己的 seed 推导，总和等于章宽。
+        func sliceWidths(stamp index: Int) -> [CGFloat] {
+            let pages = max(1, pageCount(stamp: index))
             let seed = stampSeeds.indices.contains(index) ? stampSeeds[index] : 0x9E3779B97F4A7C15
             var rng = SealRenderer.RNG(seed: seed == 0 ? 0x9E3779B97F4A7C15 : seed)
-            let weights = PDFProcessor.sliceWeights(count: max(1, pages), rng: &rng)
+            let weights = PDFProcessor.sliceWeights(count: pages, rng: &rng)
             return weights.map { $0 * stampWidth }
         }
     }
 
-    /// 生成骑缝章切片方案。只在导入印章、页数变化、改每组页数时调用。
-    /// - Parameter seed: 0 表示这次随机取一组种子并固定下来
+    /// 生成骑缝章切片方案。只在导入印章、页数变化、改页数范围时调用。
     static func makeSeamPlan(pageCount: Int, config: SealConfig) -> SeamPlan {
-        let groupSize = max(2, config.seamPagesPerStamp)
-        let groups = max(1, (max(pageCount, 1) + groupSize - 1) / groupSize)
+        let total = max(pageCount, 1)
+        let range = config.seamPagesRange
 
-        // 每个章一个独立种子：以 seed 为基底派生，保证同一次生成内各章不同、
-        // 且整个方案可复现（seed 固定时结果固定）。
+        // 以 config.seed 为基底派生：同一次生成内各章不同，整份方案可复现
         var baseRng = SealRenderer.RNG(seed: config.seed)
+
+        var counts: [Int] = []
+        var starts: [Int] = []
         var seeds: [UInt64] = []
-        seeds.reserveCapacity(groups)
-        for _ in 0..<groups {
+
+        var page = 0
+        while page < total {
+            let remaining = total - page
+
+            // 剩余页数不足以再开一枚章时，并入上一枚，不再产生「只有 1–2 页的畸形章」
+            if remaining < max(2, range.lowerBound), !counts.isEmpty {
+                counts[counts.count - 1] += remaining
+                break
+            }
+
+            // 每枚章在该范围内随机取一个页数；并保证取完之后还能继续分（或正好取完）
+            let span = range.upperBound - range.lowerBound
+            let picked = range.lowerBound + (span > 0
+                ? Int(baseRng.next() % UInt64(span + 1))
+                : 0)
+            let actual = min(max(2, picked), remaining)
+
+            starts.append(page)
+            counts.append(actual)
+
             var v = baseRng.next()
             if v == 0 { v = 0x9E3779B97F4A7C15 }
             seeds.append(v)
+
+            page += actual
         }
 
-        return SeamPlan(pagesPerStamp: groupSize,
+        return SeamPlan(pagesRange: range,
+                        stampPageCounts: counts,
+                        stampStartPages: starts,
                         bindingEdge: config.bindingEdge,
                         diameterMM: config.sealDiameterMM,
                         stampSeeds: seeds)
@@ -155,14 +204,13 @@ enum PDFProcessor {
     /// 这样跨页拼接后，整枚章才是连续的；单看一页只露出自己那一条，
     /// 不会被裁成越来越大的残片。
     ///
-    /// 超过 `seamPagesPerStamp`（默认 10）页自动分多组，组间纵向错开。
+    /// 每枚章覆盖的页数由 SeamPlan 在页数范围内随机决定，多枚章沿装订边依次排布。
     private static func planSeam(_ config: SealConfig, _ pageSizes: [(CGFloat, CGFloat)],
                                  _ plan: SeamPlan) -> [Stroke] {
         let n = pageSizes.count
         guard n > 0 else { return [] }
-        let groupSize = max(2, config.seamPagesPerStamp)
-        let groups = (n + groupSize - 1) / groupSize
         let stampW = config.sealDiameterMM * pointsPerMillimeter
+        let groups = max(1, plan.stampCount)
         var out: [Stroke] = []
 
         // 多组骑缝章的排布：
@@ -179,14 +227,18 @@ enum PDFProcessor {
         let capacity = 1 + Int(roomBelow / verticalPitch)
 
         for g in 0..<groups {
-            let start = g * groupSize
-            let end = min(n - 1, start + groupSize - 1)
+            // 每枚章覆盖的页数由方案决定（在范围内随机取过），不再固定
+            let start = plan.startPage(stamp: g)
+            let declared = plan.pageCount(stamp: g)
+            guard start < n else { continue }
+            let end = min(n - 1, start + max(2, declared) - 1)
             let pages = end - start + 1
+            guard pages > 0 else { continue }
 
-            // 切片宽度由「这一枚章自己的 seed」推导：
+            // 切片宽度由「这一枚章自己的 seed 与页数」推导：
             // 同一枚章重算多少次都得到同一组宽度，因此能拼回完整圆；
-            // 不同枚章 seed 不同，宽窄节奏因此各不相同。
-            let frozen = plan.sliceWidths(stamp: g, pageCountInGroup: pages)
+            // 不同枚章 seed 与页数都不同，宽窄节奏因此各不相同。
+            let frozen = plan.sliceWidths(stamp: g)
             // 必须正好为 pages 段：方案与当前页数可能不一致
             // （例如方案按 10 页生成，之后又载入了别的文档）。
             // 少于 pages 时用均值补齐，多则截断，否则后续 edges[local+1] 会越界崩溃。

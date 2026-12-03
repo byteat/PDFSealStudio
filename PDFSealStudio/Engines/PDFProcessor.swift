@@ -123,14 +123,14 @@ enum PDFProcessor {
         /// 与上一枚章的重叠：本枚章提前 `overlap[i-1]` 页开始出现；
         /// 与下一枚章的重叠：本枚章结束时不会多占，因为下一枚章会提前开始。
         /// 渲染与判定必须用同一套区间，否则会出现「判定说两章共存、实际只画了一条」。
+        /// 第 index 枚章实际占用的页区间。
+        /// `stampStartPages[i]` 已是「含重叠」的真实起始页，此处不再二次扣除，
+        /// 否则会把重叠算两遍、导致尾部页面落空。
         func pageRange(stamp index: Int) -> ClosedRange<Int>? {
             guard stampPageCounts.indices.contains(index) else { return nil }
+            let start = max(0, startPage(stamp: index))
             let own = max(1, pageCount(stamp: index))
-            let overlapWithPrev = index > 0 && overlapPageCounts.indices.contains(index - 1)
-                ? overlapPageCounts[index - 1] : 0
-            let start = max(0, startPage(stamp: index) - overlapWithPrev)
-            let end = start + own - 1
-            return start...end
+            return start...(start + own - 1)
         }
 
         /// 第 index 枚章因与下一枚章重叠而提前出现的起始页
@@ -153,6 +153,7 @@ enum PDFProcessor {
     static func makeSeamPlan(pageCount: Int, config: SealConfig) -> SeamPlan {
         let total = max(pageCount, 1)
         let range = config.seamPagesRange
+        let ratio = config.seamOverlapRatio
 
         // 以 config.seed 为基底派生：同一次生成内各章不同，整份方案可复现
         var baseRng = SealRenderer.RNG(seed: config.seed)
@@ -161,23 +162,30 @@ enum PDFProcessor {
         var starts: [Int] = []
         var seeds: [UInt64] = []
 
+        // 分段规则（保证整篇被完整覆盖且相邻章必重叠）：
+        //   当前章从 page 开始，向后覆盖 n 页（n 在范围内随机）；
+        //   下一章从「本页末尾往前退 overlap 页」处开始，于是交界处必有两章共存；
+        //   继续直到覆盖到末页为止。
+        // 旧实现把「章起点」按 n 顺推、重叠只作用在渲染侧，导致最后一章整体前移、
+        // 尾部若干页没有章；本实现让重叠参与分段，末尾自然覆盖到最后一页。
         var page = 0
         while page < total {
             let remaining = total - page
 
-            // 剩余页数不足以再开一枚章时，并入上一枚，不再产生「只有 1–2 页的畸形章」
+            // 剩余页数已不足最小章时，并入上一章（不再新开一枚畸形章）
             if remaining < max(2, range.lowerBound), !counts.isEmpty {
                 counts[counts.count - 1] += remaining
                 break
             }
 
-            // 每枚章在该范围内随机取一个页数；并保证取完之后还能继续分（或正好取完）
+            // 本章页数：在范围内随机，但不超过剩余页数
             let span = range.upperBound - range.lowerBound
             let picked = range.lowerBound + (span > 0
                 ? Int(baseRng.next() % UInt64(span + 1))
                 : 0)
-            let actual = min(max(2, picked), remaining)
+            var actual = min(max(2, picked), remaining)
 
+            // 若这一章就能盖到末页，直接收尾，避免尾部漏页
             starts.append(page)
             counts.append(actual)
 
@@ -185,25 +193,23 @@ enum PDFProcessor {
             if v == 0 { v = 0x9E3779B97F4A7C15 }
             seeds.append(v)
 
-            // 下一页从 actual 之后开始，但相邻两章会在交界处重叠，
-            // 使重叠区里的页同时挂着两枚章的切片。
-            page += actual
+            let end = page + actual - 1
+            if end >= total - 1 { break }
+
+            // 下一章从重叠区起点开始
+            let ov = overlapPages(for: actual, ratio: ratio)
+            let next = end - ov + 1
+            page = max(page + 1, next)   // 至少前进 1 页，防止死循环
         }
 
-        // 相邻章的重叠页数：默认取两章中较小页数的 20%–50%，向上取整。
-        // 例：一枚 5 页、下一枚 6 页 → 较小者 5，重叠 1–3 页（ceil(5×0.2)=1，ceil(5×0.5)=3），
-        // 于是 4–7 页可能出现两枚章的切片。
+        // 记录相邻章的重叠页数：由相邻两章的起始页差反推，保证与分段自洽
         var overlaps: [Int] = []
         if counts.count > 1 {
             for i in 0..<(counts.count - 1) {
-                let smaller = min(counts[i], counts[i + 1])
-                let ratio = config.seamOverlapRatio
-                let lo = max(1, Int(ceil(Double(smaller) * ratio.lowerBound)))
-                let hi = max(lo, Int(ceil(Double(smaller) * ratio.upperBound)))
-                let spanN = hi - lo
-                let extra = lo + (spanN > 0 ? Int(baseRng.next() % UInt64(spanN + 1)) : 0)
-                // 重叠不能吃掉整枚章：最多留 1 页独占
-                overlaps.append(min(extra, max(0, smaller - 1)))
+                let endI = starts[i] + counts[i] - 1
+                let nextStart = starts[i + 1]
+                let ov = endI - nextStart + 1
+                overlaps.append(max(0, ov))
             }
         }
 
@@ -214,6 +220,16 @@ enum PDFProcessor {
                         overlapPageCounts: overlaps,
                         bindingEdge: config.bindingEdge,
                         diameterMM: config.sealDiameterMM)
+    }
+
+    /// 相邻章重叠页数：按较小章页数的比例取整（向上），至少 1 页，且不吃掉整章。
+    private static func overlapPages(for count: Int,
+                                     ratio: ClosedRange<Double>) -> Int {
+        let lo = max(1, Int(ceil(Double(count) * ratio.lowerBound)))
+        let hi = max(lo, Int(ceil(Double(count) * ratio.upperBound)))
+        // 无随机源时取区间中点，保持确定性
+        let picked = (lo + hi) / 2
+        return min(picked, max(0, count - 1))
     }
 
     // MARK: - 规划盖章位置
@@ -286,13 +302,11 @@ enum PDFProcessor {
 
         for g in 0..<groups {
             // 每枚章覆盖的页数由方案决定（在范围内随机取过），不再固定。
-            // 与上一枚章重叠的页会挂在两枚章上，因此本枚章从 overlap 之前就开始出现。
+            // `startPage` 已是含重叠的真实起点，直接使用，
+            // 不能再减一次 overlap——那会把重叠算两遍，尾部页面落空。
             let declared = max(2, plan.pageCount(stamp: g))
-            let overlapWithPrev = g > 0 && plan.overlapPageCounts.indices.contains(g - 1)
-                ? plan.overlapPageCounts[g - 1] : 0
-            let start = max(0, plan.startPage(stamp: g) - overlapWithPrev)
+            let start = max(0, plan.startPage(stamp: g))
             guard start < n else { continue }
-            // 本枚章占 declared 页；起始页已提前，所以尾部会与下一枚章重叠
             let end = min(n - 1, start + declared - 1)
             let pages = end - start + 1
             guard pages > 0 else { continue }

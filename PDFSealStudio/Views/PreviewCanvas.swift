@@ -1,0 +1,242 @@
+import SwiftUI
+import PDFKit
+import AppKit
+import CoreGraphics
+
+/// 预览画布：显示当前页缩略图，并叠加可拖动的印章虚影。
+/// 拖动结束后把位置写回 `sealConfig.basePosition`（归一化，左下原点）。
+struct PreviewCanvas: View {
+    @ObservedObject var model: StudioModel
+
+    @State private var dragOffset: CGSize = .zero
+    @State private var isDragging = false
+    @State private var thumbnail: NSImage?
+
+    private let canvasPadding: CGFloat = 28
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                background
+
+                if model.hasDocument {
+                    pageStack(in: geo)
+                } else {
+                    EmptyStateView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear { reloadThumbnail() }
+        .onChange(of: model.selectedPageIndex) { _ in reloadThumbnail() }
+        .onChange(of: model.documentURL) { _ in reloadThumbnail() }
+    }
+
+    // MARK: - 背景
+
+    private var background: some View {
+        Color(nsColor: .underPageBackgroundColor)
+            .ignoresSafeArea()
+    }
+
+    // MARK: - 页面 + 印章
+
+    @ViewBuilder
+    private func pageStack(in geo: GeometryProxy) -> some View {
+        let available = CGSize(
+            width: max(1, geo.size.width - canvasPadding * 2),
+            height: max(1, geo.size.height - canvasPadding * 2)
+        )
+        let pageRect = fittedRect(pageSize: model.currentPageSize, in: available)
+
+        ZStack(alignment: .topLeading) {
+            // 纸张
+            Group {
+                if let thumb = thumbnail {
+                    Image(nsImage: thumb)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    Color.white
+                }
+            }
+            .frame(width: pageRect.width, height: pageRect.height)
+            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                    .strokeBorder(DS.hairline.opacity(0.7), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.16), radius: 14, x: 0, y: 6)
+
+            // 印章虚影 + 拖拽
+            if model.hasSeal {
+                sealOverlay(in: pageRect)
+            }
+
+            // 顶部页码悬浮标签
+            pageBadge
+                .padding(DS.Space.s)
+        }
+        .frame(width: pageRect.width, height: pageRect.height)
+        .position(x: geo.size.width / 2, y: geo.size.height / 2)
+    }
+
+    /// 印章在画布上的显示层
+    private func sealOverlay(in pageRect: CGRect) -> some View {
+        let side = pageRect.width * model.sealConfig.widthRatio
+        let center = sealCenter(in: pageRect, side: side)
+
+        return Group {
+            if let seal = model.sealImage {
+                Image(nsImage: seal)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: side, height: side)
+                    .opacity(0.92)
+                    .rotationEffect(.degrees(sealPreviewAngle))
+                    .shadow(color: .black.opacity(0.12), radius: 3, x: 0, y: 1)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DS.Radius.s)
+                            .strokeBorder(
+                                Color.accentColor.opacity(isDragging ? 0.9 : 0.0),
+                                style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+                            )
+                    )
+                    .scaleEffect(isDragging ? 1.04 : 1.0)
+                    .position(center)
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                if !isDragging {
+                                    withAnimation(DS.Motion.quick) { isDragging = true }
+                                }
+                                dragOffset = value.translation
+                            }
+                            .onEnded { _ in
+                                commitDrag(pageRect: pageRect, side: side)
+                                withAnimation(DS.Motion.quick) {
+                                    isDragging = false
+                                    dragOffset = .zero
+                                }
+                            }
+                    )
+                    .help("拖动调整印章位置")
+            }
+        }
+    }
+
+    /// 印章中心点（画布坐标）
+    private func sealCenter(in pageRect: CGRect, side: CGFloat) -> CGPoint {
+        let x = pageRect.minX + pageRect.width * model.sealConfig.basePosition.x
+        // 配置用左下原点；画布是左上原点，需翻转
+        let y = pageRect.minY + pageRect.height * (1 - model.sealConfig.basePosition.y)
+        return CGPoint(x: x + dragOffset.width, y: y + dragOffset.height)
+    }
+
+    /// 拖拽结束：把画布坐标换算回归一化坐标并夹紧，保证章不出页
+    private func commitDrag(pageRect: CGRect, side: CGFloat) {
+        guard pageRect.width > 0, pageRect.height > 0 else { return }
+        let center = sealCenter(in: pageRect, side: side)
+        let nx = (center.x - pageRect.minX) / pageRect.width
+        let ny = 1 - (center.y - pageRect.minY) / pageRect.height
+
+        // 留出半个章的边距，避免章有一半跑到纸外
+        let marginX = side / 2 / pageRect.width
+        let marginY = side / 2 / pageRect.height
+
+        model.sealConfig.basePosition = CGPoint(
+            x: min(max(nx, marginX), 1 - marginX),
+            y: min(max(ny, marginY), 1 - marginY)
+        )
+    }
+
+    /// 预览角度：只体现抖动上限，让人看到设置的实际影响
+    private var sealPreviewAngle: Double {
+        // 静态预览用抖动幅度的一半，避免看起来乱转
+        -Double(model.sealConfig.jitterAngle) * 0.5
+    }
+
+    // MARK: - 页码标签
+
+    private var pageBadge: some View {
+        HStack(spacing: DS.Space.xs) {
+            Image(systemName: "doc.text")
+                .font(.system(size: 9, weight: .semibold))
+            Text("第 \(model.selectedPageIndex + 1) / \(max(model.pageCount, 1)) 页")
+                .font(DS.Type.numeric)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, DS.Space.s)
+        .padding(.vertical, DS.Space.xs)
+        .background(.regularMaterial, in: Capsule())
+        .accessibilityLabel(Text("当前预览第 \(model.selectedPageIndex + 1) 页，共 \(model.pageCount) 页"))
+    }
+
+    // MARK: - 尺寸换算
+
+    private func fittedRect(pageSize: CGSize, in available: CGSize) -> CGRect {
+        guard pageSize.width > 0, pageSize.height > 0 else {
+            return CGRect(origin: .zero, size: available)
+        }
+        let scale = min(available.width / pageSize.width, available.height / pageSize.height)
+        let w = pageSize.width * scale
+        let h = pageSize.height * scale
+        return CGRect(x: 0, y: 0, width: w, height: h)
+    }
+
+    private func reloadThumbnail() {
+        guard let doc = model.document,
+              let page = doc.page(at: model.selectedPageIndex)
+        else {
+            thumbnail = nil
+            return
+        }
+        let box = page.bounds(for: .mediaBox)
+        // 2x 保证 Retina 下清晰；上限避免超大页面占内存
+        let maxPixel: CGFloat = 2200
+        let scale = min(2.0, maxPixel / max(box.width, box.height))
+        let target = CGSize(width: box.width * scale, height: box.height * scale)
+        thumbnail = page.thumbnail(of: target, for: .mediaBox)
+    }
+}
+
+// MARK: - 空状态
+
+/// 空状态：说明这个应用做什么，并给出下一步动作。
+struct EmptyStateView: View {
+    var onOpenPDF: (() -> Void)?
+    var onOpenSeal: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: DS.Space.l) {
+            Image(systemName: "doc.text.image")
+                .font(.system(size: 42, weight: .light))
+                .foregroundStyle(.tertiary)
+
+            VStack(spacing: DS.Space.xs) {
+                Text("还没有打开文档")
+                    .font(DS.Type.title)
+                Text("选择一个 PDF 和一印章 PNG，即可在这里预览盖章效果。")
+                    .font(DS.Type.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+            }
+
+            HStack(spacing: DS.Space.s) {
+                if let onOpenPDF {
+                    Button("打开 PDF", action: onOpenPDF)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.regular)
+                }
+                if let onOpenSeal {
+                    Button("选择印章", action: onOpenSeal)
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+                }
+            }
+        }
+        .padding(DS.Space.xxl)
+    }
+}

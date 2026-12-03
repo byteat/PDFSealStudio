@@ -1,180 +1,274 @@
 import SwiftUI
-import PDFKit
 import AppKit
 import UniformTypeIdentifiers
 
+/// 主界面。
+/// 结构：顶部工具栏（打开文件 / 导出 / 进度）→ 左预览画布 + 右参数检查器 → 底部状态条。
+/// 左右用 HSplitView 保持可拖拽；参数按「范围 → 位置 → 真实感 → 做旧」从上到下排列。
 struct ContentView: View {
-    @State private var document: PDFDocument?
-    @State private var documentURL: URL?
-    @State private var sealImage: NSImage?
-    @State private var sealConfig = SealConfig()
-    @State private var aging = AgingConfig()
-    @State private var pageSize: PageSizePreset = .a4
-    @State private var busy = false
-    @State private var status = "选择 PDF 和印章图片开始"
-    @State private var pageSizes: [(CGFloat, CGFloat)] = []
+    @StateObject private var model = StudioModel()
+    @State private var showInspector = true
 
     var body: some View {
         VStack(spacing: 0) {
-            // 顶部工具栏
-            HStack {
-                Text("PDF 盖章与做旧").font(.headline)
-                Spacer()
-                Button("打开 PDF") { openPDF() }
-                Button("选择印章 PNG") { openSeal() }
-            }
-            .padding()
-
+            toolbar
             Divider()
 
             HSplitView {
-                // 左侧：设置
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        GroupBox("印章") {
-                            if let seal = sealImage {
-                                Image(nsImage: seal).resizable().frame(height: 70)
-                            } else { Text("未选择").foregroundStyle(.secondary) }
-                            LabeledContent("范围") {
-                                Picker("", selection: $sealConfig.scope) {
-                                    ForEach(PageScope.allCases) { Text($0.label).tag($0) }
-                                }.frame(width: 140)
-                            }
-                            if sealConfig.scope == .custom {
-                                TextField("页码，逗号分隔，如 1,3,5", text: customPagesText)
-                                    .textFieldStyle(.roundedBorder)
-                            }
-                            if sealConfig.scope == .seam {
-                                LabeledContent("装订边") {
-                                    Picker("", selection: $sealConfig.bindingEdge) {
-                                        ForEach(BindingEdge.allCases) { Text($0.label).tag($0) }
-                                    }.frame(width: 100)
-                                }
-                                Stepper("每组页数 \(sealConfig.seamPagesPerStamp)",
-                                        value: $sealConfig.seamPagesPerStamp, in: 2...50)
-                            }
-                            Slider(value: $sealConfig.widthRatio, in: 0.05...0.5) { Text("章宽 \(Int(sealConfig.widthRatio*100))%") }
-                            LabeledContent("基准位置") {
-                                HStack {
-                                    Slider(value: $sealConfig.basePosition.x, in: 0...1) { Text("X") }
-                                    Slider(value: $sealConfig.basePosition.y, in: 0...1) { Text("Y") }
-                                }
-                            }
-                        }
+                PreviewCanvas(model: model)
+                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
 
-                        GroupBox("轻微变化（仿真实纸张）") {
-                            Slider(value: $sealConfig.jitterPosition, in: 0...20) { Text("位置抖动 \(Int(sealConfig.jitterPosition))pt") }
-                            Slider(value: $sealConfig.jitterAngle, in: 0...25) { Text("角度抖动 \(Int(sealConfig.jitterAngle))°") }
-                            Slider(value: $sealConfig.jitterAlpha, in: 0...0.3) { Text("深浅抖动 \(Int(sealConfig.jitterAlpha*100))%") }
-                            Slider(value: $sealConfig.jitterColor, in: 0...0.4) { Text("颜色抖动 \(Int(sealConfig.jitterColor*100))%") }
-                            Slider(value: $sealConfig.textureStrength, in: 0...1) { Text("章纹磨损 \(Int(sealConfig.textureStrength*100))%") }
-                            TextField("随机种子（0=每次随机）", value: $sealConfig.seed, format: .number)
-                                .textFieldStyle(.roundedBorder)
-                        }
-
-                        GroupBox("页面") {
-                            LabeledContent("尺寸") {
-                                Picker("", selection: $pageSize) {
-                                    ForEach(PageSizePreset.allCases) { Text($0.label).tag($0) }
-                                }.frame(width: 140)
-                            }
-                        }
-
-                        GroupBox("做旧 / 扫描效果") {
-                            Toggle("启用做旧", isOn: $aging.enabled)
-                            Slider(value: $aging.sepia, in: 0...1) { Text("泛黄 \(Int(aging.sepia*100))%") }
-                            Slider(value: $aging.noise, in: 0...1) { Text("噪点 \(Int(aging.noise*100))%") }
-                            Slider(value: $aging.blur, in: 0...3) { Text("失焦 \(String(format:"%.1f", aging.blur))") }
-                            Slider(value: $aging.vignette, in: 0...1) { Text("暗角 \(Int(aging.vignette*100))%") }
-                            Slider(value: $aging.desaturate, in: 0...1) { Text("去色 \(Int(aging.desaturate*100))%") }
-                        }
-
-                        Button(action: process) {
-                            HStack { Image(systemName: "stamp"); Text("盖章并导出 PDF") }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(document == nil || sealImage == nil || busy)
-
-                        Text(status).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding()
-                    .frame(minWidth: 300)
+                if showInspector {
+                    InspectorView(model: model)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
+            }
 
-                // 右侧：预览
-                VStack {
-                    if let doc = document, let first = doc.page(at: 0) {
-                        PDFKitView(document: doc)
-                    } else {
-                        Text("预览区").foregroundStyle(.secondary)
-                    }
+            Divider()
+            statusBar
+        }
+        .frame(minWidth: 940, minHeight: 640)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(alignment: .top) { toastOverlay }
+        .animation(DS.Motion.standard, value: showInspector)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    model.openSeal()
+                } label: {
+                    Label("印章", systemImage: "seal")
                 }
-                .frame(minWidth: 400)
+                .help("选择印章 PNG")
+
+                Button {
+                    withAnimation(DS.Motion.standard) { showInspector.toggle() }
+                } label: {
+                    Label("参数", systemImage: "sidebar.trailing")
+                }
+                .help(showInspector ? "隐藏参数面板" : "显示参数面板")
+            }
+
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    model.process()
+                } label: {
+                    Label("导出", systemImage: "square.and.arrow.down")
+                }
+                .disabled(!model.canProcess)
+                .help("盖章并导出 PDF")
             }
         }
-        .frame(minWidth: 820, minHeight: 600)
+        .onReceive(NotificationCenter.default.publisher(for: .openPDFRequested)) { _ in
+            model.openPDF()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .exportRequested)) { _ in
+            if model.canProcess { model.process() }
+        }
     }
 
-    private var customPagesText: Binding<String> {
-        Binding(get: { sealConfig.customPages.map(String.init).joined(separator: ",") },
-                set: { sealConfig.customPages = $0.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) } })
-    }
+    // MARK: - 顶部工具栏
 
-    private func openPDF() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.pdf]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        document = PDFDocument(url: url)
-        documentURL = url
-        if let d = document {
-            pageSizes = (0..<d.pageCount).compactMap { i in
-                guard let p = d.page(at: i) else { return nil }
-                let b = p.bounds(for: .mediaBox); return (b.width, b.height)
+    private var toolbar: some View {
+        HStack(spacing: DS.Space.m) {
+            // 文件信息
+            HStack(spacing: DS.Space.s) {
+                Image(systemName: model.hasDocument ? "doc.richtext" : "doc.badge.plus")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(model.hasDocument ? .primary : .secondary)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.hasDocument ? model.documentName : "未打开文档")
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if model.hasDocument {
+                        Text("\(model.pageCount) 页 · \(pageSizeLabel)")
+                            .font(DS.Type.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+
+            // 页码切换
+            if model.pageCount > 1 {
+                pageStepper
+            }
+
+            Spacer(minLength: DS.Space.s)
+
+            // 主要动作
+            HStack(spacing: DS.Space.s) {
+                Button {
+                    model.openPDF()
+                } label: {
+                    Label("打开 PDF", systemImage: "folder")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+
+                Button {
+                    model.process()
+                } label: {
+                    HStack(spacing: DS.Space.xs) {
+                        if model.busy {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.7)
+                                .frame(width: 12, height: 12)
+                        } else {
+                            Image(systemName: "seal")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        Text(model.busy ? "处理中…" : "盖章并导出")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+                .disabled(!model.canProcess)
+                .help(model.canProcess ? "盖章并导出 PDF" : "先选择 PDF 和印章")
             }
         }
-        status = "已载入 \(document?.pageCount ?? 0) 页"
+        .padding(.horizontal, DS.Space.l)
+        .padding(.vertical, DS.Space.m)
+        .background(.bar)
     }
 
-    private func openSeal() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        sealImage = NSImage(contentsOf: url)
-        status = "已选择印章"
-    }
-
-    private func process() {
-        guard let doc = document, let nsSeal = sealImage,
-              let seal = nsSeal.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-        busy = true; status = "处理中…"
-        DispatchQueue.global(qos: .userInitiated).async {
-            let data = PDFProcessor.process(document: doc, seal: seal,
-                                            sealConfig: sealConfig, aging: aging,
-                                            pageSize: pageSize)
-            DispatchQueue.main.async {
-                busy = false
-                guard let data else { status = "处理失败"; return }
-                let panel = NSSavePanel()
-                panel.allowedContentTypes = [.pdf]
-                panel.nameFieldStringValue = "\(documentURL?.deletingPathExtension().lastPathComponent ?? "output")_盖章.pdf"
-                if panel.runModal() == .OK, let url = panel.url {
-                    try? data.write(to: url)
-                    status = "已导出：\(url.lastPathComponent)"
-                } else { status = "已生成，未保存" }
+    private var pageStepper: some View {
+        HStack(spacing: DS.Space.xs) {
+            Button {
+                withAnimation(DS.Motion.quick) {
+                    model.selectedPageIndex = max(0, model.selectedPageIndex - 1)
+                }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 10, weight: .semibold))
             }
+            .buttonStyle(.borderless)
+            .disabled(model.selectedPageIndex <= 0)
+
+            Text("\(model.selectedPageIndex + 1) / \(model.pageCount)")
+                .font(DS.Type.numeric)
+                .frame(minWidth: 52, alignment: .center)
+
+            Button {
+                withAnimation(DS.Motion.quick) {
+                    model.selectedPageIndex = min(model.pageCount - 1, model.selectedPageIndex + 1)
+                }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.selectedPageIndex >= model.pageCount - 1)
+        }
+        .padding(.horizontal, DS.Space.s)
+        .padding(.vertical, DS.Space.xs)
+        .background(
+            RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                .fill(.quaternary.opacity(0.4))
+        )
+    }
+
+    // MARK: - 底部状态条
+
+    private var statusBar: some View {
+        HStack(spacing: DS.Space.s) {
+            if model.busy {
+                ProgressView(value: model.progress)
+                    .progressViewStyle(.linear)
+                    .frame(width: 120)
+                Text(model.progressText)
+                    .font(DS.Type.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Image(systemName: statusIcon)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                Text(statusText)
+                    .font(DS.Type.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+
+            Text(model.canProcess ? "就绪" : readinessText)
+                .font(DS.Type.caption)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, DS.Space.l)
+        .padding(.vertical, DS.Space.s)
+        .background(.bar)
+    }
+
+    private var statusIcon: String {
+        if !model.hasDocument { return "info.circle" }
+        if !model.hasSeal { return "info.circle" }
+        return "checkmark.circle"
+    }
+
+    private var statusText: String {
+        if !model.hasDocument { return "先打开一个 PDF" }
+        if !model.hasSeal { return "再选择一枚印章 PNG" }
+        return "已就绪，可盖章导出"
+    }
+
+    private var readinessText: String {
+        if !model.hasDocument && !model.hasSeal { return "缺少 PDF 和印章" }
+        if !model.hasDocument { return "缺少 PDF" }
+        if !model.hasSeal { return "缺少印章" }
+        return ""
+    }
+
+    private var pageSizeLabel: String {
+        let size = model.currentPageSize
+        return String(format: "%.0f × %.0f pt", size.width, size.height)
+    }
+
+    // MARK: - 轻提示
+
+    @ViewBuilder
+    private var toastOverlay: some View {
+        if let toast = model.toast {
+            HStack(spacing: DS.Space.s) {
+                Image(systemName: toastIcon(toast.kind))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(toastColor(toast.kind))
+                Text(toast.message)
+                    .font(.system(size: 12))
+            }
+            .padding(.horizontal, DS.Space.m)
+            .padding(.vertical, DS.Space.s)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(DS.hairline.opacity(0.5), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.14), radius: 10, x: 0, y: 4)
+            .padding(.top, DS.Space.l)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
+    private func toastIcon(_ kind: StudioModel.Toast.Kind) -> String {
+        switch kind {
+        case .info: return "info.circle.fill"
+        case .success: return "checkmark.circle.fill"
+        case .failure: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    private func toastColor(_ kind: StudioModel.Toast.Kind) -> Color {
+        switch kind {
+        case .info: return .secondary
+        case .success: return .green
+        case .failure: return .red
         }
     }
 }
 
-struct PDFKitView: NSViewRepresentable {
-    let document: PDFDocument
-    func makeNSView(context: Context) -> PDFView {
-        let v = PDFView()
-        v.document = document
-        v.autoScales = true
-        return v
-    }
-    func updateNSView(_ v: PDFView, context: Context) { v.document = document }
+// MARK: - 菜单命令通知
+
+extension Notification.Name {
+    static let openPDFRequested = Notification.Name("PDFSealStudio.openPDFRequested")
+    static let exportRequested = Notification.Name("PDFSealStudio.exportRequested")
 }

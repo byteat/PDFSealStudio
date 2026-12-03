@@ -138,7 +138,9 @@ struct PreviewCanvas: View {
 
         var config = model.sealConfig
         // 拖动过程中先不改配置，只做视觉偏移
-        let strokes = PDFProcessor.planStrokes(config: config, pageSizes: sizes)
+        // 传入冻结的切片方案：点击页面/印章不会重算切片宽度
+        let plan = model.seamPlan ?? model.resolvedSeamPlan()
+        let strokes = PDFProcessor.planStrokes(config: config, pageSizes: sizes, seamPlan: plan)
         return strokes
             .filter { $0.pageIndex == model.selectedPageIndex }
             .map { SealStrokeOnCanvas(rect: $0.rect, clip: $0.clip) }

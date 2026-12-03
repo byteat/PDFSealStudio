@@ -163,10 +163,26 @@ struct InspectorView: View {
                     }
                     .controlSize(.small)
                     .disabled(model.busy)
+                    .onChange(of: model.sealConfig.seamPagesPerStamp) { _ in
+                        // 每组页数变了，切片方案要按新分组重建
+                        model.rebuildSeamPlan()
+                    }
                     if model.pageCount > 0 {
-                        Text(seamSummary)
-                            .font(DS.Typography.caption)
-                            .foregroundStyle(.tertiary)
+                        HStack(spacing: DS.Space.xs) {
+                            Text(seamSummary)
+                                .font(DS.Typography.caption)
+                                .foregroundStyle(.tertiary)
+                            Spacer(minLength: 0)
+                            Button {
+                                model.rebuildSeamPlan()
+                            } label: {
+                                Label("重置切片", systemImage: "arrow.counterclockwise")
+                                    .font(DS.Typography.caption)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .help("重新生成骑缝章切片宽度（会让整组章换成另一套切法）")
+                        }
                     }
                 }
                 .transition(model.animate(DS.Motion.standard) == nil

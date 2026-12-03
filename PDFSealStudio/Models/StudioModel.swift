@@ -26,6 +26,10 @@ final class StudioModel: ObservableObject {
     @Published var sealConfig = SealConfig()
     @Published var aging = AgingConfig()
 
+    /// 骑缝章切片方案。导入印章（或页数变化）时生成一次并冻结，
+    /// 之后所有预览与导出都用这一份，否则切片宽度会变、拼不成完整圆。
+    @Published private(set) var seamPlan: PDFProcessor.SeamPlan?
+
     /// 每页的输出版面，下标对应页序号。默认 A4。
     @Published var pagePresets: [PageSizePreset] = []
     /// 预览里多选中的页（用于批量改版面）
@@ -116,6 +120,10 @@ final class StudioModel: ObservableObject {
         if sealConfig.customPages.isEmpty, hasPages {
             sealConfig.customPages = [1]
         }
+        // 页数变了，切片方案要按新页数重建
+        seamPlan = hasPages
+            ? PDFProcessor.makeSeamPlan(pageCount: doc.pageCount, config: sealConfig)
+            : nil
 
         show(.info, "已载入 \(doc.pageCount) 页")
     }
@@ -138,7 +146,34 @@ final class StudioModel: ObservableObject {
         }
         sealImage = image
         sealURL = url
+        // 导入印章就把骑缝章切片方案算好并冻结，之后预览/导出复用同一份
+        rebuildSeamPlan()
         show(.info, "已选择印章")
+    }
+
+    // MARK: - 骑缝章切片方案
+
+    /// 重新生成切片方案。仅在以下时机调用：
+    /// - 导入印章
+    /// - 载入 PDF（页数变了）
+    /// - 用户显式点「重置切片」
+    /// 点击页面、点印章、拖参数都不会触发，避免切片宽度漂移。
+    func rebuildSeamPlan() {
+        let count = max(document?.pageCount ?? 0, 0)
+        guard count > 0 else {
+            seamPlan = nil
+            return
+        }
+        seamPlan = PDFProcessor.makeSeamPlan(pageCount: count, config: sealConfig)
+    }
+
+    /// 供预览与导出取用；缺失时补算一次并冻结
+    func resolvedSeamPlan() -> PDFProcessor.SeamPlan {
+        if let seamPlan { return seamPlan }
+        let count = max(document?.pageCount ?? 0, 1)
+        let plan = PDFProcessor.makeSeamPlan(pageCount: count, config: sealConfig)
+        seamPlan = plan
+        return plan
     }
 
     // MARK: - 缩略图缓存
@@ -273,6 +308,8 @@ final class StudioModel: ObservableObject {
         let config = sealConfig
         let agingConfig = aging
         let presets = pagePresets
+        // 导出与预览共用同一份冻结方案
+        let plan = resolvedSeamPlan()
         let sourceName = documentName
 
         // 显式持有弱引用，避免在并发闭包里重复捕获 self
@@ -303,6 +340,7 @@ final class StudioModel: ObservableObject {
                 sealConfig: config,
                 aging: agingConfig,
                 pagePresets: presets,
+                seamPlan: plan,
                 progress: { done, all in
                     let ratio = all > 0 ? Double(done) / Double(all) : 0
                     let text = "处理第 \(done) / \(all) 页"

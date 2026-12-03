@@ -16,9 +16,11 @@ struct SeedInfoButton: View {
         Button {
             showPopover.toggle()
         } label: {
-            Image(systemName: "exclamationmark.circle")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.accentColor.opacity(showPopover ? 1.0 : 0.85))
+                // 放大命中区域，避免 11pt 图标难点中
+                .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

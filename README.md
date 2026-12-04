@@ -65,7 +65,7 @@ xcodebuild -project PDFSealStudio.xcodeproj -scheme PDFSealStudio \
 | 构建 | `xcodebuild` 编译 arm64 未签名产物 |
 | 打包 | 动态查找 `.app`，`ditto` 拷贝，生成 `PDFSeal-<版本>.dmg` 并 `hdiutil verify` |
 | 上传 | 产物上传为 Actions Artifacts |
-| 发布 | 读取 `MARKETING_VERSION` 作为标签，以 `RELEASE_NOTES.md` 为正文，自动创建 release 并附 DMG |
+| 发布 | 读取 `MARKETING_VERSION` 作为标签，从 `RELEASE_NOTES.md` 提取当前版本一节作为正文，自动创建 release 并附 DMG |
 
 版本号每次 +0.1：改 `project.pbxproj` 中两处 `MARKETING_VERSION`，并递增两处 `CURRENT_PROJECT_VERSION`。
 
@@ -76,6 +76,18 @@ xcodebuild -project PDFSealStudio.xcodeproj -scheme PDFSealStudio \
 ```
 
 版本说明统一维护在 `RELEASE_NOTES.md`，按版本倒序，1.0 为功能总览，之后各版本记录新增与修复。
+
+release 正文只放当前版本的一节，由 `scripts/release-notes.sh` 从单文件提取：
+
+```bash
+./scripts/release-notes.sh 1.4 RELEASE_NOTES.md > release-body.md
+```
+
+| 规则 | 说明 |
+| --- | --- |
+| 单一来源 | 全部版本写在 `RELEASE_NOTES.md`，不拆分文件 |
+| release 正文 | 只含当前版本小节，不含历史版本 |
+| 内容范围 | 只写应用本身的功能、修复与实测数据；构建、CI、发布流程不写入 |
 
 ## 已知约束
 

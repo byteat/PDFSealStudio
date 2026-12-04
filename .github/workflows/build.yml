@@ -111,7 +111,6 @@ jobs:
           fi
           hdiutil verify "$DMG"
           ls -lh "$DMG"
-          ls -lh "$DMG"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -127,30 +126,23 @@ jobs:
         run: |
           set -euo pipefail
           V="${{ steps.version.outputs.value }}"
-          TAG="v$V"
-          NOTES="RELEASE_NOTES_${V}.md"
-          echo "发布 $TAG"
+          TAG="v${V}"
+          echo "发布 ${TAG}"
 
           # 已存在同名 release 时先删除，便于同一版本重跑
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "${TAG}" >/dev/null 2>&1; then
             echo "已存在 ${TAG}，先删除"
-            gh release delete "$TAG" --yes
-            git push --delete origin "$TAG" || true
+            gh release delete "${TAG}" --yes
+            git push --delete origin "${TAG}" || true
           fi
 
-          # 优先用合并后的总说明 RELEASE_NOTES.md；其次按版本名的单文件；最后自动生成
-          if [ -f "RELEASE_NOTES.md" ]; then
-            echo "使用合并说明 RELEASE_NOTES.md"
-            NOTES="RELEASE_NOTES.md"
-          elif [ ! -f "$NOTES" ]; then
-            NOTES=""
-          fi
+          # 说明为单一文件 RELEASE_NOTES.md，release 正文只取当前版本的一节
+          BODY="release-body.md"
+          ./scripts/release-notes.sh "${V}" RELEASE_NOTES.md > "${BODY}"
+          echo "=== release 正文（$(wc -l < "${BODY}") 行）==="
+          cat "${BODY}"
 
-          ASSET="PDFSeal-$V.dmg"
-          test -f "$ASSET" || { echo "::error::$ASSET 不存在"; ls -la; exit 1; }
-          if [ -n "$NOTES" ]; then
-            gh release create "$TAG" "$ASSET" --title "$TAG" --notes-file "$NOTES"
-          else
-            gh release create "$TAG" "$ASSET" --title "$TAG" --generate-notes
-          fi
-          echo "完成: https://github.com/${{ github.repository }}/releases/tag/$TAG"
+          ASSET="PDFSeal-${V}.dmg"
+          test -f "${ASSET}" || { echo "::error::${ASSET} 不存在"; ls -la; exit 1; }
+          gh release create "${TAG}" "${ASSET}" --title "${TAG}" --notes-file "${BODY}"
+          echo "完成: https://github.com/${{ github.repository }}/releases/tag/${TAG}"

@@ -4,6 +4,33 @@
 
 ---
 
+# 1.4 — What's New / 更新说明
+
+## 新增 / New
+
+| 项 | 说明 |
+| --- | --- |
+| 左侧缩略图显示印章 | 缩略图叠加该页印章，与右侧主画布共用同一份盖章计划；普通章带角度预览，骑缝章只显示本页那一条 |
+
+## 修复 / Fixes
+
+| 问题 | 原因 | 现状 |
+| --- | --- | --- |
+| 左侧预览栏看不到章 | `ThumbnailStrip` 只渲染原始 PDF 页，印章绘制逻辑仅存在于主画布 | 抽出 `strokes(forPage:)` / `outputSize(forPage:)` / `contentRect(forPage:in:)` 到模型层，两处共用 |
+| 自动发布在 main 上反复失败 | 三处独立缺陷：①`mktemp -d` 的 `/var/folders` 路径 hdiutil 不认；②打包步骤依赖跨步骤 `$GITHUB_ENV`，为空时 `hdiutil -srcfolder` 对着空目录；③`$TAG` 后紧跟中文全角逗号被当成变量名一部分 | ①改用工作区内路径；②固定输出目录名、去掉跨步骤 env 依赖并逐项校验；③改用 `${TAG}` 花括号形式 |
+
+## 验证 / Verification
+
+| 环节 | 结果 |
+| --- | --- |
+| 构建 | success |
+| 打包 | `artifact/PDFSealStudio.app` 存在，`CFBundleExecutable` 校验通过 |
+| DMG | `created` 成功，`hdiutil verify` 通过 |
+| 上传 | artifact 上传成功 |
+| 自动发布 | `Publish release` success，release 自动创建并附 DMG |
+
+---
+
 # 1.3 — What's New / 更新说明
 
 ## 自动化 / Automation

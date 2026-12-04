@@ -40,6 +40,10 @@ for line in lines[start + 1:]:
         break
     if line.strip() == "---":
         continue
+    # 版本标题降为一级后，内部小标题统一下移一级，保持层级递增
+    m = re.match(r"^(#{2,6})\s", line)
+    if m:
+        line = "#" + line
     out.append(line)
 
 while out and not out[-1].strip():

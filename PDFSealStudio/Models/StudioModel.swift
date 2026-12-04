@@ -158,6 +158,43 @@ final class StudioModel: ObservableObject {
         show(.info, "已选择印章")
     }
 
+    // MARK: - 盖章计划（预览与缩略图共用）
+
+    /// 某一页的盖章计划。缩略图与主画布都调用它，保证看到的是同一份结果。
+    func strokes(forPage index: Int) -> [PDFProcessor.Stroke] {
+        guard let doc = document, doc.pageCount > 0 else { return [] }
+        var config = sealConfig
+        // 骑缝章不参与位置抖动，引擎内部已处理；这里只保证与导出用同一份切片方案
+        let plan = seamPlan ?? resolvedSeamPlan()
+
+        let sizes: [(CGFloat, CGFloat)] = (0..<doc.pageCount).map { i in
+            let preset = pagePresets.indices.contains(i) ? pagePresets[i] : .a4
+            if let pts = preset.points { return (pts.0, pts.1) }
+            if pageSizes.indices.contains(i) { return (pageSizes[i].width, pageSizes[i].height) }
+            return (595.28, 841.89)
+        }
+
+        let all = PDFProcessor.planStrokes(config: config, pageSizes: sizes, seamPlan: plan)
+        return all.filter { $0.pageIndex == index }
+    }
+
+    /// 输出页尺寸（pt）
+    func outputSize(forPage index: Int) -> CGSize {
+        let preset = pagePresets.indices.contains(index) ? pagePresets[index] : .a4
+        if let pts = preset.points { return CGSize(width: pts.0, height: pts.1) }
+        if pageSizes.indices.contains(index) { return pageSizes[index] }
+        return CGSize(width: 595.28, height: 841.89)
+    }
+
+    /// 源页内容在输出页里的显示矩形（等比居中）
+    func contentRect(forPage index: Int, in pageRect: CGRect) -> CGRect {
+        let src = pageSizes.indices.contains(index) ? pageSizes[index] : CGSize(width: 595.28, height: 841.89)
+        guard src.width > 0, src.height > 0 else { return pageRect }
+        let k = min(pageRect.width / src.width, pageRect.height / src.height)
+        let w = src.width * k, h = src.height * k
+        return CGRect(x: pageRect.midX - w/2, y: pageRect.midY - h/2, width: w, height: h)
+    }
+
     // MARK: - 设置保存
 
     /// 保存当前设置到本地。关闭窗口前调用；参数变更时也会自动调用。

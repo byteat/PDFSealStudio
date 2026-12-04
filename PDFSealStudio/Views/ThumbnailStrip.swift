@@ -38,16 +38,20 @@ struct ThumbnailStrip: View {
 
         return VStack(spacing: DS.Space.xxs) {
             ZStack(alignment: .topTrailing) {
-                // 缩略图按该页最终版面比例显示
-                Group {
-                    if let image = model.thumbnail(for: index, maxWidth: thumbWidth) {
-                        Image(nsImage: image)
-                            .resizable()
-                            .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
-                    } else {
-                        Rectangle().fill(.quaternary)
+                // 缩略图按该页最终版面比例显示，并在其上叠印章，
+                // 与主画布保持一致——否则左侧看不到章。
+                ZStack {
+                    Group {
+                        if let image = model.thumbnail(for: index, maxWidth: thumbWidth) {
+                            Image(nsImage: image)
+                                .resizable()
+                                .interpolation(.high)
+                                .aspectRatio(contentMode: .fit)
+                        } else {
+                            Rectangle().fill(.quaternary)
+                        }
                     }
+                    sealOverlay(for: index)
                 }
                 .frame(width: thumbWidth, height: cellHeight(index))
                 .clipShape(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous))
@@ -88,6 +92,36 @@ struct ThumbnailStrip: View {
         .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
     }
 
+    /// 把该页的印章按缩略图比例叠上去。
+    /// 坐标换算与主画布同一套：引擎用左下原点，视图用左上原点。
+    @ViewBuilder
+    private func sealOverlay(for index: Int) -> some View {
+        if let seal = model.sealImage {
+            let pagePt = model.outputSize(forPage: index)
+            let h = cellHeight(index)
+            let w = thumbWidth
+            let k = pagePt.width > 0 ? w / pagePt.width : 1
+            let strokes = model.strokes(forPage: index)
+
+            ForEach(Array(strokes.enumerated()), id: \.offset) { _, stroke in
+                // 引擎坐标（左下原点）→ 缩略图坐标（左上原点）
+                let full = CGRect(x: stroke.rect.minX * k,
+                                  y: (pagePt.height - stroke.rect.maxY) * k,
+                                  width: stroke.rect.width * k,
+                                  height: stroke.rect.height * k)
+                Image(nsImage: seal)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: full.width, height: full.height)
+                    .opacity(0.9)
+                    .rotationEffect(.degrees(stroke.clip == nil
+                                             ? -Double(model.sealConfig.jitterAngle) * 0.5 : 0))
+                    .position(x: full.midX, y: full.midY)
+                    .modifier(ThumbnailSeamClip(clip: stroke.clip, pagePt: pagePt, k: k))
+            }
+        }
+    }
+
     /// 单元格高度：按该页版面比例，限制最大高度
     private func cellHeight(_ index: Int) -> CGFloat {
         let preset = model.pagePresets.indices.contains(index) ? model.pagePresets[index] : .a4
@@ -101,5 +135,27 @@ struct ThumbnailStrip: View {
         }
         guard size.width > 0 else { return 110 }
         return min(140, max(60, thumbWidth * size.height / size.width))
+    }
+}
+
+/// 缩略图上的骑缝章裁切：只显示本页那一条。
+private struct ThumbnailSeamClip: ViewModifier {
+    let clip: CGRect?
+    let pagePt: CGSize
+    let k: CGFloat
+
+    func body(content: Content) -> some View {
+        guard let clip else { return AnyView(content) }
+        let r = CGRect(x: clip.minX * k,
+                       y: (pagePt.height - clip.maxY) * k,
+                       width: clip.width * k,
+                       height: clip.height * k)
+        return AnyView(
+            content.mask(alignment: .topLeading) {
+                Rectangle()
+                    .frame(width: max(1, r.width), height: max(1, r.height))
+                    .offset(x: r.minX, y: r.minY)
+            }
+        )
     }
 }

@@ -60,41 +60,45 @@ jobs:
       - name: Package .app
         run: |
           set -euo pipefail
-          # 动态查找产物，避免改名或路径变化导致下面 hdiutil 找不到文件。
-          # 历史上这里写死路径，runner 上偶发 No such file or directory。
           APP=$(find build/Build/Products -maxdepth 2 -name "*.app" -type d | head -1)
           if [ -z "$APP" ]; then
             echo "::error::未找到 .app 产物"
             find build -maxdepth 4 -name "*.app" -print || true
             exit 1
           fi
-          echo "找到产物: $APP"
           APP_NAME=$(basename "$APP")
-          echo "APP_NAME=$APP_NAME" >> "$GITHUB_ENV"
-          rm -rf artifact && mkdir -p artifact
-          ditto "$APP" "artifact/$APP_NAME"
-          # 确认可执行文件存在，避免打包出空壳
-          EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "artifact/$APP_NAME/Contents/Info.plist")
-          test -x "artifact/$APP_NAME/Contents/MacOS/$EXEC"
-          echo "打包完成: artifact/$APP_NAME"
+          echo "找到产物: $APP"
+          echo "APP_NAME: $APP_NAME"
+
+          # 关键：固定输出目录名，避免跨步骤依赖 $APP_NAME，
+          # 也避免 artifact 目录残留旧内容。
+          rm -rf artifact
+          mkdir -p artifact
+          ditto "$APP" "artifact/PDFSealStudio.app"
+
+          # 逐项校验，任何一项不满足立刻失败
+          test -d "artifact/PDFSealStudio.app" || { echo "::error::拷贝后目录不存在"; exit 1; }
+          EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "artifact/PDFSealStudio.app/Contents/Info.plist")
+          echo "CFBundleExecutable: $EXEC"
+          test -x "artifact/PDFSealStudio.app/Contents/MacOS/$EXEC" || { echo "::error::可执行文件缺失"; exit 1; }
+          echo "=== artifact 内容 ==="
+          ls -la artifact/
+          du -sh artifact/PDFSealStudio.app
 
       - name: Create unsigned DMG
         run: |
           set -euo pipefail
           DMG="PDFSeal-${{ steps.version.outputs.value }}.dmg"
-          echo "DMG_NAME=$DMG" >> "$GITHUB_ENV"
-          rm -f "$DMG"
-          # 直接用已存在的 artifact 目录作为源。
-          # 曾用 mktemp -d 建临时阶段目录，在 runner 上会报
-          # "hdiutil: create failed - No such file or directory"——hdiutil 对
-          # /var/folders 下的临时路径不稳定，用工作区内的相对路径即可。
           echo "=== 源目录内容 ==="
           ls -la artifact/
-          test -d "artifact/$APP_NAME" || { echo "::error::artifact/$APP_NAME 不存在"; exit 1; }
+          test -d "artifact/PDFSealStudio.app" || { echo "::error::artifact/PDFSealStudio.app 不存在"; exit 1; }
 
+          rm -f "$DMG"
           OK=0
           for attempt in 1 2 3; do
-            if hdiutil create -volname "PDFSeal" -srcfolder "artifact" -ov -format UDZO "$DMG"; then
+            if hdiutil create -volname "PDFSeal" \
+                 -srcfolder "artifact/PDFSealStudio.app" \
+                 -ov -format UDZO "$DMG"; then
               OK=1; break
             fi
             echo "hdiutil 第 $attempt 次失败，重试…"
@@ -108,12 +112,13 @@ jobs:
           fi
           hdiutil verify "$DMG"
           ls -lh "$DMG"
+          ls -lh "$DMG"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: PDFSeal-unsigned
-          path: ${{ env.DMG_NAME }}
+          path: PDFSeal-${{ steps.version.outputs.value }}.dmg
 
       # 只在 main 分支的 push 上发布，PR 只构建不发布
       - name: Publish release
@@ -142,11 +147,11 @@ jobs:
             NOTES=""
           fi
 
+          ASSET="PDFSeal-$V.dmg"
+          test -f "$ASSET" || { echo "::error::$ASSET 不存在"; ls -la; exit 1; }
           if [ -n "$NOTES" ]; then
-            gh release create "$TAG" "${{ env.DMG_NAME }}" \
-              --title "$TAG" --notes-file "$NOTES"
+            gh release create "$TAG" "$ASSET" --title "$TAG" --notes-file "$NOTES"
           else
-            gh release create "$TAG" "${{ env.DMG_NAME }}" \
-              --title "$TAG" --generate-notes
+            gh release create "$TAG" "$ASSET" --title "$TAG" --generate-notes
           fi
           echo "完成: https://github.com/${{ github.repository }}/releases/tag/$TAG"

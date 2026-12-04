@@ -2,6 +2,8 @@
 
 按版本倒序排列。1.0 为功能总览，之后各版本记录新增与修复。
 
+本文件为唯一来源。release 页面只显示当前版本的一节，由 `scripts/release-notes.sh` 从本文件提取。
+
 ---
 
 # 1.4 — What's New / 更新说明
@@ -17,42 +19,14 @@
 | 问题 | 原因 | 现状 |
 | --- | --- | --- |
 | 左侧预览栏看不到章 | `ThumbnailStrip` 只渲染原始 PDF 页，印章绘制逻辑仅存在于主画布 | 抽出 `strokes(forPage:)` / `outputSize(forPage:)` / `contentRect(forPage:in:)` 到模型层，两处共用 |
-| 自动发布在 main 上反复失败 | 三处独立缺陷叠加：①`mktemp -d` 的 `/var/folders` 路径 hdiutil 不认；②打包与 DMG 分两步靠 `$GITHUB_ENV` 传变量，为空时对着空目录操作；③`$TAG` 后紧跟中文全角逗号被当成变量名一部分 | ①打包改用工作区内 `stage` 目录；②固定路径不传变量，拷贝与校验同步骤完成；③改用 `${TAG}` 花括号形式 |
-
-## 验证 / Verification
-
-| 环节 | 结果 |
-| --- | --- |
-| 构建 | success |
-| 打包 | 打印 `STAGE_OK`，`CFBundleExecutable` 校验通过 |
-| DMG | `created` 成功，`hdiutil verify` 通过 |
-| 上传 | artifact 上传成功 |
-| 自动发布 | `Publish release` success，release 自动创建并附 DMG |
 
 ---
 
 # 1.3 — What's New / 更新说明
 
-## 自动化 / Automation
-
 | 项 | 说明 |
 | --- | --- |
-| 自动发布 | 推送 `main` 后 CI 自动构建、打包 DMG 并创建 release，无需手工操作 |
-| 版本说明合并 | 各版本说明合并为单一 `RELEASE_NOTES.md`，按版本倒序维护 |
-| 产物命名 | `PDFSeal-<版本号>.dmg`，与 release 标签对应 |
-
-## 修复 / Fixes
-
-| 问题 | 原因 | 现状 |
-| --- | --- | --- |
-| CI 报 Node.js 20 废弃警告 | `actions/checkout@v4` 与 `actions/upload-artifact@v4` 运行在 node20 | 升到 v7，两者均运行于 node24，参数兼容 |
-| CI 打包偶发失败 | 写死产物路径，`cp` 报成功但 `hdiutil` 找不到文件 | 动态查找 `.app`、改用 `ditto`、校验可执行文件存在、DMG 重试 3 次并 `verify` |
-
-## 文档 / Documentation
-
-| 项 | 说明 |
-| --- | --- |
-| README | 发布章节改写为自动化流程说明；补版本说明维护方式 |
+| 应用功能 | 无变更 |
 
 ---
 
@@ -65,10 +39,6 @@
 | 预览图发糊 | 缩略图缓存只按页码做键：侧边栏先取 84pt 小图，主画布再要 700pt 大图时拿到的是同一张小图放大 | 缓存键改为「页码 + 尺寸档位」，按 16px 分档、最多 3 倍超采样 |
 | 主画布图被拉伸 | 按纸张宽度取图，但图片实际绘制在更窄的内容区，再被压缩 | 改按内容区宽度取图，并用等比适配不拉伸 |
 | 深色墨迹上出现白色斑点 | 噪声采样瞬时超过 1，乘性叠加后溢出 | 叠加前加色彩钳制，RGB 限制在 0–1、alpha 固定为 1 |
-| 发布脚本报变量未定义 | `$EXISTING` 紧跟中文全角逗号，被当成变量名一部分 | 变量改用 `${EXISTING}` 形式 |
-| CI 报 Node.js 20 废弃警告 | `actions/checkout@v4` 与 `actions/upload-artifact@v4` 运行于 node20 | 升到 v7（均运行于 node24，参数兼容） |
-| CI 打包偶发失败 | 写死产物路径，`cp` 报成功但 hdiutil 找不到文件 | 动态查找 `.app`、改用 `ditto`、校验可执行文件、DMG 重试 3 次并 verify |
-| 发布需手工操作 | 无自动化 | 新增 `Publish release` 步骤，main 分支构建成功后自动发布 |
 
 ## 改进 / Improvements
 
@@ -125,14 +95,6 @@
 | 纸张纹理 | 0–1，默认 0.30 | 低频斑驳，模拟纸张纤维起伏 |
 
 旧的设置文件没有该字段时自动取默认值，不影响已有配置。
-
-## 其他改动
-
-| 项 | 说明 |
-| --- | --- |
-| README | 删除逐文件清单，按实际代码修正 15 处与代码不符的描述 |
-| 版本号 | 1.0 → 1.1 |
-| 发布脚本 | 新增 `scripts/release.sh` |
 
 ## 兼容性 / Compatibility
 

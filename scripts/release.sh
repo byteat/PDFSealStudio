@@ -5,8 +5,10 @@
 #
 # 做的事：
 #   1. 读工程里的 MARKETING_VERSION 作为标签（v1.1 形式）
-#   2. 用说明文件内容作为 release 正文
+#   2. 用说明文件内容作为 release 正文（只放当前版本这一节）
 #   3. 上传 DMG 作为 release 资产
+#
+# 说明文件建议由 ./scripts/release-notes.sh <版本> 从 RELEASE_NOTES.md 提取。
 #
 # 依赖：curl、python3、环境变量 GITHUB_TOKEN（需 repo 权限）。
 # 不依赖 workflow scope，因此不改 .github/workflows/。

@@ -70,34 +70,33 @@ jobs:
           echo "找到产物: $APP"
           echo "APP_NAME: $APP_NAME"
 
-          # 关键：固定输出目录名，避免跨步骤依赖 ${APP_NAME}，
-          # 也避免 artifact 目录残留旧内容。
-          rm -rf artifact
-          mkdir -p artifact
-          ditto "$APP" "artifact/PDFSealStudio.app"
-
-          # 逐项校验，任何一项不满足立刻失败
-          test -d "artifact/PDFSealStudio.app" || { echo "::error::拷贝后目录不存在"; exit 1; }
-          EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "artifact/PDFSealStudio.app/Contents/Info.plist")
+          # 直接在当前工作区打 DMG，不再中转目录。
+          # 历史问题：中转目录要么放在 /var/folders（hdiutil 不认），
+          # 要么跨步骤传变量为空，导致 hdiutil 对着空目录报 No such file or directory。
+          rm -rf stage && mkdir -p stage
+          ditto "$APP" "stage/PDFSealStudio.app"
+          echo "=== stage 内容 ==="
+          ls -la stage/
+          du -sh stage/PDFSealStudio.app
+          test -d "stage/PDFSealStudio.app" || { echo "::error::stage 目录不存在"; exit 1; }
+          EXEC=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "stage/PDFSealStudio.app/Contents/Info.plist")
           echo "CFBundleExecutable: $EXEC"
-          test -x "artifact/PDFSealStudio.app/Contents/MacOS/$EXEC" || { echo "::error::可执行文件缺失"; exit 1; }
-          echo "=== artifact 内容 ==="
-          ls -la artifact/
-          du -sh artifact/PDFSealStudio.app
+          test -x "stage/PDFSealStudio.app/Contents/MacOS/$EXEC" || { echo "::error::可执行文件缺失"; exit 1; }
+          echo "STAGE_OK"
 
       - name: Create unsigned DMG
         run: |
           set -euo pipefail
           DMG="PDFSeal-${{ steps.version.outputs.value }}.dmg"
           echo "=== 源目录内容 ==="
-          ls -la artifact/
-          test -d "artifact/PDFSealStudio.app" || { echo "::error::artifact/PDFSealStudio.app 不存在"; exit 1; }
+          ls -la stage/ || true
+          test -d "stage/PDFSealStudio.app" || { echo "::error::stage/PDFSealStudio.app 不存在"; exit 1; }
 
           rm -f "$DMG"
           OK=0
           for attempt in 1 2 3; do
             if hdiutil create -volname "PDFSeal" \
-                 -srcfolder "artifact/PDFSealStudio.app" \
+                 -srcfolder "stage/PDFSealStudio.app" \
                  -ov -format UDZO "$DMG"; then
               OK=1; break
             fi

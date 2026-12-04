@@ -70,7 +70,7 @@ jobs:
           echo "找到产物: $APP"
           echo "APP_NAME: $APP_NAME"
 
-          # 关键：固定输出目录名，避免跨步骤依赖 $APP_NAME，
+          # 关键：固定输出目录名，避免跨步骤依赖 ${APP_NAME}，
           # 也避免 artifact 目录残留旧内容。
           rm -rf artifact
           mkdir -p artifact
@@ -134,7 +134,7 @@ jobs:
 
           # 已存在同名 release 时先删除，便于同一版本重跑
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "已存在 $TAG，先删除"
+            echo "已存在 ${TAG}，先删除"
             gh release delete "$TAG" --yes
             git push --delete origin "$TAG" || true
           fi

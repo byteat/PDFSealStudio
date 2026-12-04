@@ -84,16 +84,28 @@ jobs:
           DMG="PDFSeal-${{ steps.version.outputs.value }}.dmg"
           echo "DMG_NAME=$DMG" >> "$GITHUB_ENV"
           rm -f "$DMG"
-          # 先写临时目录，避免 hdiutil 对同一路径重复操作时的偶发失败
-          STAGE=$(mktemp -d)
-          ditto "artifact/$APP_NAME" "$STAGE/$APP_NAME"
+          # 直接用已存在的 artifact 目录作为源。
+          # 曾用 mktemp -d 建临时阶段目录，在 runner 上会报
+          # "hdiutil: create failed - No such file or directory"——hdiutil 对
+          # /var/folders 下的临时路径不稳定，用工作区内的相对路径即可。
+          echo "=== 源目录内容 ==="
+          ls -la artifact/
+          test -d "artifact/$APP_NAME" || { echo "::error::artifact/$APP_NAME 不存在"; exit 1; }
+
+          OK=0
           for attempt in 1 2 3; do
-            if hdiutil create -volname "PDFSeal" -srcfolder "$STAGE" -ov -format UDZO "$DMG"; then
-              break
+            if hdiutil create -volname "PDFSeal" -srcfolder "artifact" -ov -format UDZO "$DMG"; then
+              OK=1; break
             fi
             echo "hdiutil 第 $attempt 次失败，重试…"
             sleep 3
           done
+          if [ "$OK" != "1" ]; then
+            echo "::error::DMG 创建失败"
+            df -h . || true
+            ls -la || true
+            exit 1
+          fi
           hdiutil verify "$DMG"
           ls -lh "$DMG"
 

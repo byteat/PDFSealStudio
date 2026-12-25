@@ -5,6 +5,8 @@
 # 输出：该版本从标题行到下一个版本标题之前的全部内容，写到 stdout。
 #
 # 版本号取自 MARKETING_VERSION（如 1.4），标题行形如「# 1.4 — What's New / 更新说明」。
+# 输出的 release 正文标题只保留说明（「## What's New / 更新说明」），不带版本号：
+# GitHub Release 标题只写版本号，版本号不重复进正文标题。
 
 set -euo pipefail
 
@@ -33,7 +35,9 @@ if start is None:
     sys.stderr.write("说明文件中没有 %s 版本小节\n" % version)
     sys.exit(1)
 
+# Release 正文的一级标题只写版本号后的说明；版本号只出现在 Release 标题（v1.4）。
 title = lines[start].lstrip("# ").strip()
+title = re.sub(r"^\d+(?:\.\d+)*\s*[—–-]\s*", "", title)
 out = ["## " + title]
 for line in lines[start + 1:]:
     if any_head.match(line):
